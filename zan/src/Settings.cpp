@@ -9,6 +9,7 @@ namespace Zan
 	{
 		constexpr auto kDefaults = L"Data/SKSE/Plugins/Zan.ini";
 		constexpr auto kUser = L"Data/SKSE/Plugins/Zan_User.ini";
+		constexpr auto kCustom = L"Data/SKSE/Plugins/Zan_Custom.ini";
 
 		float F(CSimpleIniA& a_ini, const char* a_sec, const char* a_key, float a_def)
 		{
@@ -27,9 +28,7 @@ namespace Zan
 			s.healthThreshold = F(ini, "General", "fHealthThreshold", s.healthThreshold);
 			s.range = F(ini, "General", "fRange", s.range);
 			s.cone = F(ini, "General", "fCone", s.cone);
-			s.humanoidOnly = ini.GetBoolValue("General", "bHumanoidOnly", s.humanoidOnly);
-			s.mode = static_cast<int>(ini.GetLongValue("General", "iTriggerMode", s.mode));
-			s.window = F(ini, "General", "fWindow", s.window);
+			s.creatures = ini.GetBoolValue("General", "bCreatures", s.creatures);
 			s.weightVanilla = static_cast<int>(ini.GetLongValue("Random", "iVanilla", s.weightVanilla));
 			s.weightLowBlow = static_cast<int>(ini.GetLongValue("Random", "iLowBlow", s.weightLowBlow));
 			s.weightThicc = static_cast<int>(ini.GetLongValue("Random", "iThicc", s.weightThicc));
@@ -43,7 +42,28 @@ namespace Zan
 			s.markerR = static_cast<int>(ini.GetLongValue("Marker", "iRed", s.markerR));
 			s.markerG = static_cast<int>(ini.GetLongValue("Marker", "iGreen", s.markerG));
 			s.markerB = static_cast<int>(ini.GetLongValue("Marker", "iBlue", s.markerB));
-			s.verbose = ini.GetBoolValue("Debug", "bVerbose", s.verbose);
+		}
+
+		void ReadCustom(Settings& s)
+		{
+			CSimpleIniA ini;
+			ini.SetUnicode();
+			if (ini.LoadFile(kCustom) < 0) {
+				return;
+			}
+			CSimpleIniA::TNamesDepend sections;
+			ini.GetAllSections(sections);
+			for (auto& sec : sections) {
+				std::string list = ini.GetValue(sec.pItem, "sAnimations", "");
+				std::stringstream ss(list);
+				std::string item;
+				auto& set = s.custom[sec.pItem];
+				while (std::getline(ss, item, ',')) {
+					if (!item.empty()) {
+						set.insert(item);
+					}
+				}
+			}
 		}
 	}
 
@@ -51,6 +71,7 @@ namespace Zan
 	{
 		Read(*this, kDefaults);
 		Read(*this, kUser);
+		ReadCustom(*this);
 		healthThreshold = std::clamp(healthThreshold, 0.01f, 1.0f);
 		noRepeat = std::clamp(noRepeat, 0, 20);
 	}
@@ -64,9 +85,7 @@ namespace Zan
 		ini.SetDoubleValue("General", "fHealthThreshold", healthThreshold);
 		ini.SetDoubleValue("General", "fRange", range);
 		ini.SetDoubleValue("General", "fCone", cone);
-		ini.SetBoolValue("General", "bHumanoidOnly", humanoidOnly);
-		ini.SetLongValue("General", "iTriggerMode", mode);
-		ini.SetDoubleValue("General", "fWindow", window);
+		ini.SetBoolValue("General", "bCreatures", creatures);
 		ini.SetLongValue("Random", "iVanilla", weightVanilla);
 		ini.SetLongValue("Random", "iLowBlow", weightLowBlow);
 		ini.SetLongValue("Random", "iThicc", weightThicc);
@@ -80,7 +99,23 @@ namespace Zan
 		ini.SetLongValue("Marker", "iRed", markerR);
 		ini.SetLongValue("Marker", "iGreen", markerG);
 		ini.SetLongValue("Marker", "iBlue", markerB);
-		ini.SetBoolValue("Debug", "bVerbose", verbose);
 		ini.SaveFile(kUser);
+	}
+
+	void Settings::SaveCustom() const
+	{
+		CSimpleIniA ini;
+		ini.SetUnicode();
+		for (auto& [cat, set] : custom) {
+			if (set.empty()) {
+				continue;
+			}
+			std::string list;
+			for (auto& ev : set) {
+				list += (list.empty() ? "" : ",") + ev;
+			}
+			ini.SetValue(cat.c_str(), "sAnimations", list.c_str());
+		}
+		ini.SaveFile(kCustom);
 	}
 }

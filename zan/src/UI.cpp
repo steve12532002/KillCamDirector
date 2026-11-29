@@ -46,7 +46,6 @@ namespace Zan::UI
 
 		void __stdcall DrawMarkers()
 		{
-			Core::Get().RenderTick();
 			auto& s = Settings::Get();
 			if (!s.enabled || !s.markerEnabled || SKSEMenuFramework::IsAnyBlockingWindowOpened()) {
 				return;
@@ -155,6 +154,7 @@ namespace Zan::UI
 		void __stdcall RenderSettings()
 		{
 			auto& s = Settings::Get();
+			auto& core = Core::Get();
 			bool  changed = false;
 			changed |= ImGuiMCP::Checkbox("Enabled", &s.enabled);
 
@@ -178,38 +178,14 @@ namespace Zan::UI
 			}
 			changed |= ImGuiMCP::SliderFloat("Range", &s.range, 120.0f, 500.0f, "%.0f units");
 			changed |= ImGuiMCP::SliderFloat("Aim cone", &s.cone, 20.0f, 180.0f, "%.0f deg");
-			changed |= ImGuiMCP::Checkbox("Humanoid enemies only", &s.humanoidOnly);
-			ImGuiMCP::Text("Who picks the animation:");
-			if (ImGuiMCP::RadioButton("VioLens (most reliable)", s.mode == 0)) {
-				s.mode = 0;
-				Core::Get().ApplyMode();
-				changed = true;
+			changed |= ImGuiMCP::Checkbox("Creatures too (creature killmoves only)", &s.creatures);
+			if (ImGuiMCP::Button("Test: random killmove on the nearest enemy (any health)")) {
+				core.Test();
 			}
-			ImGuiMCP::SameLine();
-			if (ImGuiMCP::RadioButton("Zan (even mix, no repeats - less reliable)", s.mode == 1)) {
-				s.mode = 1;
-				Core::Get().ApplyMode();
-				changed = true;
-			}
-			if (ImGuiMCP::RadioButton("Direct play (no attack needed - experimental)", s.mode == 2)) {
-				s.mode = 2;
-				Core::Get().ApplyMode();
-				changed = true;
-			}
-			ImGuiMCP::TextWrapped(s.mode == 2 ? "Press the key: the killmove plays at once; the enemy dies when it ends." :
-			                                    "Press the key, then attack (light or heavy) within the window.");
-			if (ImGuiMCP::Button("Test: force a killmove on the nearest enemy (any health)")) {
-				Core::Get().ForceTest();
-			}
-			changed |= ImGuiMCP::SliderFloat("Execution window", &s.window, 0.5f, 5.0f, "%.1f s");
-			ImGuiMCP::TextWrapped(
-				"The key picks one killmove the game can play on that enemy right now and opens only that one; "
-				"the attack then lets the game's own killmove system start it. If the game does not start it within the window, "
-				"everything is put back and the enemy keeps its health.");
 
 			ImGuiMCP::SeparatorText("Random");
-			ImGuiMCP::TextWrapped("First a source is drawn by these weights, then an animation from it. Equal weights = each source equally often.");
-			changed |= ImGuiMCP::SliderInt("Vanilla / VioLens", &s.weightVanilla, 0, 10);
+			ImGuiMCP::TextWrapped("A source is drawn by these weights, then an animation from it. Equal weights = each source equally often.");
+			changed |= ImGuiMCP::SliderInt("Vanilla & others", &s.weightVanilla, 0, 10);
 			changed |= ImGuiMCP::SliderInt("Low-blow", &s.weightLowBlow, 0, 10);
 			changed |= ImGuiMCP::SliderInt("Thicc Thighs", &s.weightThicc, 0, 10);
 			changed |= ImGuiMCP::SliderInt("Don't repeat the last", &s.noRepeat, 0, 20, "%d animations");
@@ -225,39 +201,20 @@ namespace Zan::UI
 			changed |= ImGuiMCP::SliderInt("Blue", &s.markerB, 0, 255);
 
 			ImGuiMCP::SeparatorText("Status");
-			auto& core = Core::Get();
-			auto  c = core.CountBySource();
 			{
-				std::set<std::string> ev[kSourceCount];
-				for (auto& km : core.All()) {
-					ev[km.source].insert(km.event);
+				int c[kSourceCount]{}, creatures = 0;
+				for (auto& a : core.Animations()) {
+					c[a.source]++;
+					creatures += a.creature;
 				}
-				ImGuiMCP::Text("Animations: %zu vanilla / VioLens, %zu Low-blow, %zu Thicc Thighs  (%d / %d / %d idle records)", ev[kVanilla].size(),
-					ev[kLowBlow].size(), ev[kThicc].size(), c[kVanilla], c[kLowBlow], c[kThicc]);
-			}
-			int started[kSourceCount]{}, missed[kSourceCount]{};
-			for (auto& km : core.All()) {
-				started[km.source] += km.started;
-				missed[km.source] += km.missed;
-			}
-			for (int i = 0; i < kSourceCount; ++i) {
-				ImGuiMCP::Text("  %s: %d started, %d not started", SourceName(i), started[i], missed[i]);
+				ImGuiMCP::Text("Animations: %d vanilla & others, %d Low-blow, %d Thicc Thighs (%d for creatures)", c[kVanilla], c[kLowBlow],
+					c[kThicc], creatures);
 			}
 			ImGuiMCP::TextWrapped("Last: %s", core.LastResult().empty() ? "-" : core.LastResult().c_str());
-			// an animation that T-posed or looked broken can be taken out of the draw for good
-			int i = 0;
-			for (auto km : core.LastCandidates()) {
-				if (core.IsBlocked(km)) {
-					ImGuiMCP::TextDisabled("  %s - blocked", km->editorID.c_str());
-					continue;
-				}
-				char label[64];
-				std::snprintf(label, sizeof(label), "Block it (T-pose / broken)##b%d", i++);
-				if (ImGuiMCP::Button(label)) {
+			if (auto km = core.LastPlayed(); km && !core.IsBlocked(km)) {
+				if (ImGuiMCP::Button("Block the last one (broken / T-pose)")) {
 					core.Block(km);
 				}
-				ImGuiMCP::SameLine();
-				ImGuiMCP::Text("%s  (%s)", km->event.c_str(), km->editorID.c_str());
 			}
 			if (core.BlockedCount() > 0) {
 				char label[64];
@@ -271,6 +228,89 @@ namespace Zan::UI
 				s.Save();
 			}
 		}
+
+		// ---- custom killmoves per weapon keyword
+		int  g_cat = 0;
+		char g_newKeyword[64] = "";
+		int  g_filter = -1;  // source filter, -1 = all
+
+		void __stdcall RenderCustom()
+		{
+			auto& s = Settings::Get();
+			auto& core = Core::Get();
+			ImGuiMCP::TextWrapped(
+				"Pick the killmoves used for a weapon keyword. A keyword with nothing ticked uses every fitting killmove. "
+				"Ticked ones are played with that weapon even if made for another one. Creatures always use creature killmoves.");
+
+			std::vector<std::string> cats = { "WeapTypeSword", "WeapTypeGreatsword", "WeapTypeWarAxe", "WeapTypeBattleaxe", "WeapTypeMace",
+				"WeapTypeWarhammer", "WeapTypeDagger", "Unarmed" };
+			for (auto& [cat, set] : s.custom) {
+				if (std::find(cats.begin(), cats.end(), cat) == cats.end()) {
+					cats.push_back(cat);
+				}
+			}
+			auto current = core.WeaponCategory();
+			ImGuiMCP::Text("Your weapon now: %s", current.c_str());
+			g_cat = std::clamp(g_cat, 0, static_cast<int>(cats.size()) - 1);
+			if (ImGuiMCP::BeginCombo("Weapon keyword", cats[g_cat].c_str())) {
+				for (int i = 0; i < static_cast<int>(cats.size()); ++i) {
+					auto it = s.custom.find(cats[i]);
+					std::string label = cats[i] + (it != s.custom.end() && !it->second.empty() ? std::format("  ({} chosen)", it->second.size()) : "");
+					if (ImGuiMCP::Selectable(label.c_str(), i == g_cat)) {
+						g_cat = i;
+					}
+				}
+				ImGuiMCP::EndCombo();
+			}
+			ImGuiMCP::InputText("##kw", g_newKeyword, sizeof(g_newKeyword));
+			ImGuiMCP::SameLine();
+			if (ImGuiMCP::Button("Add keyword") && g_newKeyword[0]) {
+				s.custom[g_newKeyword];
+				g_newKeyword[0] = 0;
+			}
+			auto& set = s.custom[cats[g_cat]];
+			bool  changed = false;
+			if (ImGuiMCP::Button("Clear this keyword (= automatic)")) {
+				set.clear();
+				changed = true;
+			}
+			ImGuiMCP::SameLine();
+			const char* filters[] = { "All", "Vanilla & others", "Low-blow", "Thicc Thighs" };
+			int         f = g_filter + 1;
+			ImGuiMCP::SetNextItemWidth(180.0f);
+			if (ImGuiMCP::Combo("Show", &f, filters, 4)) {
+				g_filter = f - 1;
+			}
+
+			ImGuiMCP::BeginChild("anims", ImGuiMCP::ImVec2{ 0.0f, 420.0f }, 1);
+			int id = 0;
+			for (auto& a : core.Animations()) {
+				if (a.creature || (g_filter >= 0 && a.source != g_filter)) {
+					continue;
+				}
+				ImGuiMCP::PushID(id++);
+				bool on = set.contains(a.event);
+				if (ImGuiMCP::Checkbox("##on", &on)) {
+					if (on) {
+						set.insert(a.event);
+					} else {
+						set.erase(a.event);
+					}
+					changed = true;
+				}
+				ImGuiMCP::SameLine();
+				if (ImGuiMCP::SmallButton("Test")) {
+					core.Test(a.event);
+				}
+				ImGuiMCP::SameLine();
+				ImGuiMCP::Text("[%s] %s  (%zu)", SourceName(a.source), a.event.c_str(), a.records.size());
+				ImGuiMCP::PopID();
+			}
+			ImGuiMCP::EndChild();
+			if (changed) {
+				s.SaveCustom();
+			}
+		}
 	}
 
 	void Register()
@@ -281,6 +321,7 @@ namespace Zan::UI
 		}
 		SKSEMenuFramework::SetSection("Zan");
 		SKSEMenuFramework::AddSectionItem("Settings", RenderSettings);
+		SKSEMenuFramework::AddSectionItem("Custom killmoves", RenderCustom);
 		SKSEMenuFramework::AddHudElement(DrawMarkers);
 	}
 }
