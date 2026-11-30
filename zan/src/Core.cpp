@@ -575,6 +575,14 @@ namespace Zan
 		a_victim->NotifyAnimationGraph(kAttackStop);
 		a_victim->NotifyAnimationGraph(kStaggerStop);
 		a_victim->NotifyAnimationGraph(kBlockStop);
+		// The enemy's animation graph goes to its plain default state first (once per animation tried): an
+		// enemy caught mid-attack/recoil made the pair wait for it (frozen start, ~3 s) or join it misaligned.
+		// It is about to die, so its AI being reset does not matter.
+		if (_play.readied != _play.index) {
+			static const RE::BSFixedString kDefault("IdleForceDefaultState");
+			a_victim->NotifyAnimationGraph(kDefault);
+			_play.readied = _play.index;
+		}
 		if (auto st = a_victim->AsActorState();
 			st && (st->GetKnockState() == RE::KNOCK_STATE_ENUM::kGetUp || st->GetKnockState() == RE::KNOCK_STATE_ENUM::kQueued)) {
 			st->actorState1.knockState = RE::KNOCK_STATE_ENUM::kNormal;
@@ -639,11 +647,13 @@ namespace Zan
 		_play.timer += a_dt;
 		bool pIn = InPair(a_player);
 		bool vIn = victim && InPair(victim.get());
-		if (pIn) {
+		if (pIn && !_play.playerIn) {
 			_play.playerIn = true;
+			logger::info("    you in the pair after {:.2f}s", _play.timer);
 		}
 		if (vIn && !_play.victimIn) {
 			_play.victimIn = true;
+			logger::info("    enemy in the pair after {:.2f}s", _play.timer);
 			if (auto km = _play.km) {
 				km->started++;
 				_recent.push_back(km->event);
@@ -685,6 +695,7 @@ namespace Zan
 		if (_play.endTimer < 0.1f) {
 			return;
 		}
+		logger::info("    pair over after {:.1f}s", _play.timer);
 		if (victim && !victim->IsDead()) {
 			victim->KillImpl(a_player, 0.0f, true, true);
 		}

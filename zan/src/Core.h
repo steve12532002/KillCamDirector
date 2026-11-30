@@ -98,6 +98,7 @@ namespace Zan
 			bool                   playerIn{ false };
 			bool                   victimIn{ false };
 			float                  endTimer{ 0.0f };
+			std::size_t            readied{ SIZE_MAX };  // the order index the enemy was last reset for
 		};
 
 		Core() = default;
