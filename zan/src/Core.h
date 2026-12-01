@@ -100,7 +100,7 @@ namespace Zan
 			bool                   playerIn{ false };
 			bool                   victimIn{ false };
 			float                  endTimer{ 0.0f };
-			std::size_t            readied{ SIZE_MAX };  // the order index the enemy was last reset for
+			std::set<Killmove*>    refused;  // animations refused for their whole turn
 		};
 
 		Core() = default;
@@ -113,7 +113,7 @@ namespace Zan
 		std::vector<Killmove*> Order(RE::PlayerCharacter* a_player, RE::Actor* a_victim, const std::string& a_only);
 		void                   Start(RE::PlayerCharacter* a_player, RE::Actor* a_victim, const std::string& a_only);
 		bool                   TryStart(RE::PlayerCharacter* a_player, RE::Actor* a_victim);
-		void                   Recover(RE::PlayerCharacter* a_player, RE::Actor* a_victim);
+		void                   CheckEvents(RE::PlayerCharacter* a_player);
 		void                   PlayTick(RE::PlayerCharacter* a_player, float a_dt);
 
 		std::vector<Killmove>                 _all;
@@ -127,6 +127,8 @@ namespace Zan
 		std::string                           _lastResult;
 		Killmove*                             _lastPlayed{ nullptr };
 		std::unordered_set<std::string>       _blocked;
+		bool                                  _eventsChecked{ false };
+		std::unordered_map<std::string, int>  _strikes;  // refused while another animation was accepted
 		std::unordered_set<std::string>       _sessionBlocked;  // accepted but never started: left out until restart
 		std::mutex                            _markerLock;
 		std::vector<MarkerDraw>               _markers;

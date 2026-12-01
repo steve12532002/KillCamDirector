@@ -416,7 +416,17 @@ namespace Zan
 				if ((attackerRace && !attackerHuman) || !victimHuman) {
 					continue;
 				}
-				std::string event = "pa_" + name;
+				// Low-blow's list names six animations differently from the events its behaviour files register
+				static const std::map<std::string, std::string> kAlias{
+					{ "cbfrontgrab", "pa_frontgrab" },
+					{ "cbstamphuman", "pa_fightcbstamp" },
+					{ "cbkickandkill", "pa_Fightcb4kickandkill" },
+					{ "cbbackstabnosneak", "pa_backstabnosneak" },
+					{ "cbbackgrab", "pa_backgrab" },
+					{ "cbbackgrabnosneak", "pa_backgrabnosneak" },
+				};
+				auto        alias = kAlias.find(Lower(name));
+				std::string event = alias != kAlias.end() ? alias->second : "pa_" + name;
 				if (!known.insert(Lower(event)).second) {
 					continue;  // a plugin already has an idle for it
 				}
@@ -758,21 +768,14 @@ namespace Zan
 		}
 		auto km = _play.order[_play.index];
 
-		// Once per animation tried: both sides free (no attack, stagger or block running into the pair) and the
-		// enemy's graph in its plain default state - an enemy caught mid-action made the pair wait for it or join
-		// it misaligned. If the killmove does not happen after all, Recover() gives the enemy its fight back.
-		if (_play.readied != _play.index) {
-			static const RE::BSFixedString kAttackStop("attackStop");
-			static const RE::BSFixedString kStaggerStop("staggerStop");
-			static const RE::BSFixedString kBlockStop("blockStop");
-			static const RE::BSFixedString kDefault("IdleForceDefaultState");
-			a_player->NotifyAnimationGraph(kAttackStop);
-			a_victim->NotifyAnimationGraph(kAttackStop);
-			a_victim->NotifyAnimationGraph(kStaggerStop);
-			a_victim->NotifyAnimationGraph(kBlockStop);
-			a_victim->NotifyAnimationGraph(kDefault);
-			_play.readied = _play.index;
-		}
+		// both sides free: no attack, stagger or block running into the pair
+		static const RE::BSFixedString kAttackStop("attackStop");
+		static const RE::BSFixedString kStaggerStop("staggerStop");
+		static const RE::BSFixedString kBlockStop("blockStop");
+		a_player->NotifyAnimationGraph(kAttackStop);
+		a_victim->NotifyAnimationGraph(kAttackStop);
+		a_victim->NotifyAnimationGraph(kStaggerStop);
+		a_victim->NotifyAnimationGraph(kBlockStop);
 		static const RE::BSFixedString kGetUpEnd("GetUpEnd");
 		if (auto st = a_victim->AsActorState();
 			st && (st->GetKnockState() == RE::KNOCK_STATE_ENUM::kGetUp || st->GetKnockState() == RE::KNOCK_STATE_ENUM::kQueued)) {
@@ -804,28 +807,25 @@ namespace Zan
 		}
 		logger::info("  play {} - {} ({}){}", SourceName(km->source), km->event, km->editorID,
 			_play.refusals ? std::format(" after {} refusals", _play.refusals) : std::string());
+		// refused for a whole turn while this one was taken at once: the refusal was the animation's own.
+		// Three times like that and it is left out until the game restarts.
+		for (auto r : _play.refused) {
+			if (r == km) {
+				continue;
+			}
+			int n = ++_strikes[r->editorID];
+			logger::info("    {} ({}) was refused ({}x)", r->event, r->editorID, n);
+			if (n >= 3) {
+				_sessionBlocked.insert(r->editorID);
+				logger::info("    {} left out until the game restarts", r->editorID);
+			}
+		}
 		_play.trying = false;
 		_play.km = km;
 		_play.timer = 0.0f;
 		_lastPlayed = km;
 		_lastResult = std::string(SourceName(km->source)) + ": " + km->event + " [" + km->editorID + "]";
 		return true;
-	}
-
-	// The killmove did not happen: the enemy's action that was cut off (a potion, an attack) left its combat AI
-	// waiting for an animation that never ends - it only circled and never attacked again. A fresh combat start
-	// rebuilds that AI.
-	void Core::Recover(RE::PlayerCharacter* a_player, RE::Actor* a_victim)
-	{
-		if (!a_victim || a_victim->IsDead() || InPair(a_victim)) {
-			return;
-		}
-		static const RE::BSFixedString kDefault("IdleForceDefaultState");
-		a_victim->NotifyAnimationGraph(kDefault);
-		a_victim->StopCombat();
-		a_victim->StartCombat(a_player);
-		a_victim->EvaluatePackage(true, false);
-		logger::info("  the enemy's combat was restarted");
 	}
 
 	void Core::PlayTick(RE::PlayerCharacter* a_player, float a_dt)
@@ -843,11 +843,14 @@ namespace Zan
 				logger::info("  refused for 1.5 s ({} tries)", _play.refusals);
 				_lastResult = "refused";
 				Notify("\xE8\x99\x95\xE6\xB1\xBA\xE5\x8B\x95\xE7\x95\xAB\xE5\x95\x9F\xE5\x8B\x95\xE5\xA4\xB1\xE6\x95\x97");  // 處決動畫啟動失敗
-				Recover(a_player, victim.get());
 				_play = Play{};
 				return;
 			}
-			_play.index = static_cast<std::size_t>(_play.tryTime / 0.3f) % _play.order.size();
+			auto next = static_cast<std::size_t>(_play.tryTime / 0.3f) % _play.order.size();
+			if (next != _play.index) {
+				_play.refused.insert(_play.order[_play.index]);
+			}
+			_play.index = next;
 			TryStart(a_player, victim.get());
 			return;
 		}
@@ -877,7 +880,6 @@ namespace Zan
 				_sessionBlocked.insert(_play.km->editorID);
 			}
 			_lastResult = "did not start";
-			Recover(a_player, victim.get());
 			_play = Play{};
 			return;
 		}
@@ -887,7 +889,6 @@ namespace Zan
 			static const RE::BSFixedString kDefault("IdleForceDefaultState");
 			a_player->NotifyAnimationGraph(kDefault);
 			_lastResult = "the enemy did not join";
-			Recover(a_player, victim.get());
 			_play = Play{};
 			return;
 		}
@@ -914,6 +915,48 @@ namespace Zan
 
 	// ---------------------------------------------------------------- input / update
 
+	// A killmove whose event the player's behaviour graph does not have is refused every time (a mod's animations
+	// not generated by Pandora, a list with a wrong name): left out, once the graph is there to ask.
+	void Core::CheckEvents(RE::PlayerCharacter* a_player)
+	{
+		if (_eventsChecked) {
+			return;
+		}
+		RE::BSTSmartPointer<RE::BSAnimationGraphManager> mgr;
+		if (!a_player->GetAnimationGraphManager(mgr) || !mgr) {
+			return;
+		}
+		std::unordered_set<std::string> events;
+		for (auto& g : mgr->graphs) {
+			auto bg = g ? g->behaviorGraph : nullptr;
+			auto data = bg ? bg->data.get() : nullptr;
+			auto strings = data ? data->stringData.get() : nullptr;
+			if (!strings) {
+				continue;
+			}
+			for (auto& e : strings->eventNames) {
+				if (e.c_str()) {
+					events.insert(Lower(e.c_str()));
+				}
+			}
+		}
+		if (events.size() < 100) {
+			return;  // not read properly - check nothing
+		}
+		_eventsChecked = true;
+		std::set<std::string> missing;
+		for (auto& km : _all) {
+			if (!events.contains(Lower(km.event))) {
+				_sessionBlocked.insert(km.editorID);
+				missing.insert(std::string(SourceName(km.source)) + ": " + km.event);
+			}
+		}
+		logger::info("Behaviour check: {} events; {} killmove animations missing from it and left out", events.size(), missing.size());
+		for (auto& m : missing) {
+			logger::info("  missing {}", m);
+		}
+	}
+
 	void Core::OnKey()
 	{
 		auto& s = Settings::Get();
@@ -921,6 +964,8 @@ namespace Zan
 		if (!s.enabled || !player || _play.active || InPair(player)) {
 			return;
 		}
+		CheckEvents(player);
+		UpdateMarks(player);  // this frame's health, not the last scan's
 		bool tooFar = false;
 		auto victim = PickVictim(player, tooFar);
 		if (!victim && tooFar) {
@@ -943,6 +988,7 @@ namespace Zan
 		if (!player || _play.active || InPair(player)) {
 			return;
 		}
+		CheckEvents(player);
 		auto victim = NearestEnemy(player);
 		if (!victim) {
 			Notify("\xE9\x99\x84\xE8\xBF\x91\xE6\xB2\x92\xE6\x9C\x89\xE6\x95\xB5\xE4\xBA\xBA");  // 附近沒有敵人
