@@ -21,12 +21,14 @@ namespace Zan::UI
 {
 	namespace
 	{
-		// Draws the built-in 斬 bitmap as horizontal runs of rectangles (the menu font has no CJK glyphs)
-		void DrawGlyph(ImGuiMCP::ImDrawList* a_dl, float a_x, float a_y, float a_size, float a_grow, ImGuiMCP::ImU32 a_col)
+		using ImGuiMCP::ImVec2;
+
+		// Calls a_fn(row, colStart, colEnd) for every horizontal run of the built-in 惡 bitmap
+		template <class F>
+		void ForEachRun(F&& a_fn)
 		{
-			float px = a_size / Glyph::kSize;
 			for (int row = 0; row < Glyph::kSize; ++row) {
-				const char* line = Glyph::kZan[row];
+				const char* line = Glyph::kMark[row];
 				for (int col = 0; col < Glyph::kSize;) {
 					if (line[col] != '#') {
 						++col;
@@ -36,11 +38,54 @@ namespace Zan::UI
 					while (end < Glyph::kSize && line[end] == '#') {
 						++end;
 					}
-					ImGuiMCP::ImDrawListManager::AddRectFilled(a_dl,
-						ImGuiMCP::ImVec2{ a_x + col * px - a_grow, a_y + row * px - a_grow },
-						ImGuiMCP::ImVec2{ a_x + end * px + a_grow, a_y + (row + 1) * px + a_grow }, a_col, 0.0f, 0);
+					a_fn(row, col, end);
 					col = end;
 				}
+			}
+		}
+
+		// one flat layer of the glyph, grown by a_grow and lifted by a_lift (flames rise)
+		void DrawLayer(ImGuiMCP::ImDrawList* a_dl, float a_x, float a_y, float a_px, float a_grow, float a_lift, ImGuiMCP::ImU32 a_col)
+		{
+			ForEachRun([&](int row, int col, int end) {
+				ImGuiMCP::ImDrawListManager::AddRectFilled(a_dl,
+					ImVec2{ a_x + col * a_px - a_grow, a_y + row * a_px - a_grow - a_lift },
+					ImVec2{ a_x + end * a_px + a_grow, a_y + (row + 1) * a_px + a_grow * 0.4f - a_lift }, a_col, 0.0f, 0);
+			});
+		}
+
+		int A(float a) { return std::clamp(static_cast<int>(a), 0, 255); }
+
+		// A burning 惡: flickering glow, a dark rim, a body in the marker colour with heat waves running up it,
+		// and embers rising off it.
+		void DrawMark(ImGuiMCP::ImDrawList* a_dl, float a_x, float a_y, float a_size, float a_t, float a_seed)
+		{
+			auto&       s = Settings::Get();
+			const float px = a_size / Glyph::kSize;
+			const float t = a_t + a_seed;
+			const float fl = 0.78f + 0.22f * (0.6f * std::sin(t * 7.0f) + 0.4f * std::sin(t * 17.3f));  // flicker
+
+			DrawLayer(a_dl, a_x, a_y, px, a_size * 0.075f, a_size * 0.04f * (1.0f + 0.5f * std::sin(t * 5.0f)), IM_COL32(200, 30, 0, A(40 * fl)));
+			DrawLayer(a_dl, a_x, a_y, px, a_size * 0.045f, a_size * 0.02f, IM_COL32(255, 70, 0, A(60 * fl)));
+			DrawLayer(a_dl, a_x, a_y, px, a_size * 0.015f, 0.0f, IM_COL32(25, 0, 0, 230));
+
+			ForEachRun([&](int row, int col, int end) {
+				float k = static_cast<float>(row) / (Glyph::kSize - 1);
+				float w = std::pow(0.5f + 0.5f * std::sin(t * 9.0f - row * 0.45f), 4.0f);
+				float heat = std::min(1.0f, k * 0.35f + w * 0.55f);
+				int   r = static_cast<int>(s.markerR + (255 - s.markerR) * heat);
+				int   g = static_cast<int>(s.markerG + (225 - s.markerG) * heat);
+				int   b = static_cast<int>(s.markerB + (120 - s.markerB) * heat);
+				ImGuiMCP::ImDrawListManager::AddRectFilled(a_dl, ImVec2{ a_x + col * px, a_y + row * px },
+					ImVec2{ a_x + end * px, a_y + (row + 1) * px }, IM_COL32(A(r), A(g), A(b), A(255 * fl)), 0.0f, 0);
+			});
+
+			for (int i = 0; i < 7; ++i) {
+				float ph = std::fmod(t * 0.6f + i * 0.37f, 1.0f);
+				float cx = a_x + a_size * 0.5f + a_size * 0.42f * std::sin(i * 12.9f + t * 1.3f);
+				float cy = a_y + a_size * (0.95f - ph * 1.25f);
+				float rad = a_size * 0.03f * (1.0f - ph) + 0.5f;
+				ImGuiMCP::ImDrawListManager::AddCircleFilled(a_dl, ImVec2{ cx, cy }, rad, IM_COL32(255, 170, 60, A(220 * (1.0f - ph))), 8);
 			}
 		}
 
@@ -57,14 +102,12 @@ namespace Zan::UI
 			}
 			float w = io->DisplaySize.x, h = io->DisplaySize.y;
 			auto  dl = ImGuiMCP::GetForegroundDrawList();
-			float t = static_cast<float>(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count());
-			float pulse = 0.6f + 0.4f * std::sin(t * 6.0f);
-			auto  alpha = static_cast<int>(255 * pulse);
+			float t = static_cast<float>(std::fmod(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(), 10000.0));
+			int   i = 0;
 			for (auto& m : markers) {
 				float x = m.x * w + s.markerOffsetX - s.markerSize * 0.5f;
 				float y = m.y * h + s.markerOffsetY - s.markerSize * 0.5f;
-				DrawGlyph(dl, x, y, s.markerSize, s.markerSize * 0.05f, IM_COL32(40, 0, 0, alpha * 2 / 3));
-				DrawGlyph(dl, x, y, s.markerSize, 0.0f, IM_COL32(s.markerR, s.markerG, s.markerB, alpha));
+				DrawMark(dl, x, y, s.markerSize, t, 1.7f * i++);
 			}
 		}
 
@@ -192,7 +235,7 @@ namespace Zan::UI
 
 			ImGuiMCP::SeparatorText("Marker");
 			changed |= ImGuiMCP::Checkbox("Show the marker", &s.markerEnabled);
-			changed |= ImGuiMCP::SliderFloat("Size", &s.markerSize, 12.0f, 64.0f, "%.0f px");
+			changed |= ImGuiMCP::SliderFloat("Size", &s.markerSize, 12.0f, 160.0f, "%.0f px");
 			changed |= ImGuiMCP::SliderFloat("Offset right", &s.markerOffsetX, -200.0f, 200.0f, "%.0f px");
 			changed |= ImGuiMCP::SliderFloat("Offset down", &s.markerOffsetY, -200.0f, 200.0f, "%.0f px");
 			changed |= ImGuiMCP::SliderFloat("Height above head", &s.markerHeight, -40.0f, 120.0f, "%.0f");

@@ -24,11 +24,11 @@ namespace Zan
 		int noRepeat{ 4 };  // the last N animations are skipped while others are available
 
 		bool  markerEnabled{ true };
-		float markerSize{ 26.0f };
+		float markerSize{ 40.0f };
 		float markerOffsetX{ 70.0f };
 		float markerOffsetY{ 0.0f };
 		float markerHeight{ 28.0f };
-		int   markerR{ 255 }, markerG{ 110 }, markerB{ 110 };
+		int   markerR{ 255 }, markerG{ 50 }, markerB{ 20 };
 
 		std::string blocked;  // editor IDs the player blocked, comma separated
 

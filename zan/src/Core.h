@@ -110,6 +110,7 @@ namespace Zan
 		std::vector<Killmove*> Order(RE::PlayerCharacter* a_player, RE::Actor* a_victim, const std::string& a_only);
 		void                   Start(RE::PlayerCharacter* a_player, RE::Actor* a_victim, const std::string& a_only);
 		bool                   TryStart(RE::PlayerCharacter* a_player, RE::Actor* a_victim);
+		void                   Recover(RE::PlayerCharacter* a_player, RE::Actor* a_victim);
 		void                   PlayTick(RE::PlayerCharacter* a_player, float a_dt);
 
 		std::vector<Killmove>                 _all;

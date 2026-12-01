@@ -566,23 +566,22 @@ namespace Zan
 		}
 		auto km = _play.order[_play.index];
 
-		// both sides free: no attack, stagger or block running into the pair
-		static const RE::BSFixedString kAttackStop("attackStop");
-		static const RE::BSFixedString kStaggerStop("staggerStop");
-		static const RE::BSFixedString kBlockStop("blockStop");
-		static const RE::BSFixedString kGetUpEnd("GetUpEnd");
-		a_player->NotifyAnimationGraph(kAttackStop);
-		a_victim->NotifyAnimationGraph(kAttackStop);
-		a_victim->NotifyAnimationGraph(kStaggerStop);
-		a_victim->NotifyAnimationGraph(kBlockStop);
-		// The enemy's animation graph goes to its plain default state first (once per animation tried): an
-		// enemy caught mid-attack/recoil made the pair wait for it (frozen start, ~3 s) or join it misaligned.
-		// It is about to die, so its AI being reset does not matter.
+		// Once per animation tried: both sides free (no attack, stagger or block running into the pair) and the
+		// enemy's graph in its plain default state - an enemy caught mid-action made the pair wait for it or join
+		// it misaligned. If the killmove does not happen after all, Recover() gives the enemy its fight back.
 		if (_play.readied != _play.index) {
+			static const RE::BSFixedString kAttackStop("attackStop");
+			static const RE::BSFixedString kStaggerStop("staggerStop");
+			static const RE::BSFixedString kBlockStop("blockStop");
 			static const RE::BSFixedString kDefault("IdleForceDefaultState");
+			a_player->NotifyAnimationGraph(kAttackStop);
+			a_victim->NotifyAnimationGraph(kAttackStop);
+			a_victim->NotifyAnimationGraph(kStaggerStop);
+			a_victim->NotifyAnimationGraph(kBlockStop);
 			a_victim->NotifyAnimationGraph(kDefault);
 			_play.readied = _play.index;
 		}
+		static const RE::BSFixedString kGetUpEnd("GetUpEnd");
 		if (auto st = a_victim->AsActorState();
 			st && (st->GetKnockState() == RE::KNOCK_STATE_ENUM::kGetUp || st->GetKnockState() == RE::KNOCK_STATE_ENUM::kQueued)) {
 			st->actorState1.knockState = RE::KNOCK_STATE_ENUM::kNormal;
@@ -621,6 +620,22 @@ namespace Zan
 		return true;
 	}
 
+	// The killmove did not happen: the enemy's action that was cut off (a potion, an attack) left its combat AI
+	// waiting for an animation that never ends - it only circled and never attacked again. A fresh combat start
+	// rebuilds that AI.
+	void Core::Recover(RE::PlayerCharacter* a_player, RE::Actor* a_victim)
+	{
+		if (!a_victim || a_victim->IsDead() || InPair(a_victim)) {
+			return;
+		}
+		static const RE::BSFixedString kDefault("IdleForceDefaultState");
+		a_victim->NotifyAnimationGraph(kDefault);
+		a_victim->StopCombat();
+		a_victim->StartCombat(a_player);
+		a_victim->EvaluatePackage(true, false);
+		logger::info("  the enemy's combat was restarted");
+	}
+
 	void Core::PlayTick(RE::PlayerCharacter* a_player, float a_dt)
 	{
 		auto victim = _play.victim.get();
@@ -636,6 +651,7 @@ namespace Zan
 				logger::info("  refused for 1.5 s ({} tries)", _play.refusals);
 				_lastResult = "refused";
 				Notify("\xE8\x99\x95\xE6\xB1\xBA\xE5\x8B\x95\xE7\x95\xAB\xE5\x95\x9F\xE5\x8B\x95\xE5\xA4\xB1\xE6\x95\x97");  // 處決動畫啟動失敗
+				Recover(a_player, victim.get());
 				_play = Play{};
 				return;
 			}
@@ -669,6 +685,7 @@ namespace Zan
 				_sessionBlocked.insert(_play.km->editorID);
 			}
 			_lastResult = "did not start";
+			Recover(a_player, victim.get());
 			_play = Play{};
 			return;
 		}
@@ -678,6 +695,7 @@ namespace Zan
 			static const RE::BSFixedString kDefault("IdleForceDefaultState");
 			a_player->NotifyAnimationGraph(kDefault);
 			_lastResult = "the enemy did not join";
+			Recover(a_player, victim.get());
 			_play = Play{};
 			return;
 		}
@@ -713,6 +731,7 @@ namespace Zan
 		}
 		auto victim = PickVictim(player);
 		if (!victim) {
+			logger::info("Execute: no executable enemy in front ({} marked)", _marked.size());
 			Notify("\xE9\x99\x84\xE8\xBF\x91\xE6\xB2\x92\xE6\x9C\x89\xE5\x8F\xAF\xE8\x99\x95\xE6\xB1\xBA\xE7\x9A\x84\xE6\x95\xB5\xE4\xBA\xBA");  // 附近沒有可處決的敵人
 			return;
 		}
