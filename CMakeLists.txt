@@ -90,7 +90,7 @@ add_commonlibsse_plugin(
 )
 target_include_directories(Zan PRIVATE zan/src include ${SIMPLEINI_INCLUDE_DIRS})
 target_compile_definitions(Zan PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
-target_link_libraries(Zan PRIVATE minhook::minhook)
+target_link_libraries(Zan PRIVATE minhook::minhook nlohmann_json::nlohmann_json)
 target_precompile_headers(Zan PRIVATE zan/src/PCH.h)
 if(MSVC)
 	target_compile_options(Zan PRIVATE /utf-8 /Zc:preprocessor /EHsc /permissive-)

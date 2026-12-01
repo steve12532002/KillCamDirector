@@ -22,6 +22,8 @@ namespace Zan
 		bool             creature{ false };  // made for a creature victim
 		bool             sneak{ false };     // a sneak killmove (only while sneaking)
 		int              started{ 0 };
+		bool             runtime{ false };  // made by Zan from a Kaputt animation list (no record in any plugin)
+		unsigned         weapons{ 0 };      // runtime ones: the weapons it is for (0 = any)
 	};
 
 	struct MarkerDraw
@@ -105,7 +107,8 @@ namespace Zan
 
 		bool                   IsExecutable(RE::PlayerCharacter* a_player, RE::Actor* a_actor) const;
 		void                   UpdateMarks(RE::PlayerCharacter* a_player);
-		RE::Actor*             PickVictim(RE::PlayerCharacter* a_player);
+		RE::Actor*             PickVictim(RE::PlayerCharacter* a_player, bool& a_tooFar);
+		void                   ImportKaputt();
 		RE::Actor*             NearestEnemy(RE::PlayerCharacter* a_player);
 		std::vector<Killmove*> Order(RE::PlayerCharacter* a_player, RE::Actor* a_victim, const std::string& a_only);
 		void                   Start(RE::PlayerCharacter* a_player, RE::Actor* a_victim, const std::string& a_only);

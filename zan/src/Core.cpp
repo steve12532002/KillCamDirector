@@ -4,6 +4,7 @@
 #include "Settings.h"
 
 #include <MinHook.h>
+#include <nlohmann/json.hpp>
 
 #ifdef GetObject
 #	undef GetObject  // windows.h (UNICODE) renames it to GetObjectW
@@ -75,6 +76,39 @@ namespace Zan
 		bool IsHumanoid(RE::Actor* a_actor)
 		{
 			return a_actor && a_actor->HasKeywordString("ActorTypeNPC");
+		}
+
+		enum Weapon : unsigned
+		{
+			kW1H = 1 << 0,
+			kW2H = 1 << 1,
+			kWH2H = 1 << 2,
+			kWDagger = 1 << 3,
+		};
+
+		unsigned PlayerWeapon(RE::Actor* a_player)
+		{
+			auto obj = a_player->GetEquippedObject(false);
+			auto weap = obj ? obj->As<RE::TESObjectWEAP>() : nullptr;
+			if (!weap) {
+				return kWH2H;
+			}
+			using T = RE::WEAPON_TYPE;
+			switch (weap->GetWeaponType()) {
+			case T::kHandToHandMelee:
+				return kWH2H;
+			case T::kOneHandDagger:
+				return kWDagger | kW1H;
+			case T::kOneHandSword:
+			case T::kOneHandAxe:
+			case T::kOneHandMace:
+				return kW1H;
+			case T::kTwoHandSword:
+			case T::kTwoHandAxe:
+				return kW2H;
+			default:
+				return 0;
+			}
 		}
 
 		// What an animation is FOR: the weapon in hand, the victim's race / sex / keywords, sneaking. Angles,
@@ -263,6 +297,8 @@ namespace Zan
 			_all.push_back(std::move(km));
 		}
 
+		ImportKaputt();
+
 		// group the records by animation (one killmove mod registers the same animation many times)
 		std::map<std::string, std::size_t> index;
 		for (auto& km : _all) {
@@ -291,6 +327,145 @@ namespace Zan
 		}
 		logger::info("{} killmove animations ({} idle records): {} vanilla & others, {} Low-blow, {} Thicc Thighs; {} of them for creatures",
 			_animations.size(), _all.size(), c[kVanilla], c[kLowBlow], c[kThicc], creatures);
+	}
+
+	// Killmove mods made for Kaputt (Low-blow's Pandora version, ...) have no idle records of their own - only
+	// an animation list in Data/SKSE/Plugins/Kaputt/anims/*.json, and their animations are in the behaviour
+	// files. Zan makes an idle for each one it does not know yet, hung under the same idle-tree node as a vanilla
+	// killmove (the engine only plays idles whose tree it knows) but not listed there (the game never picks it).
+	void Core::ImportKaputt()
+	{
+		namespace fs = std::filesystem;
+		const fs::path dir = "Data/SKSE/Plugins/Kaputt/anims";
+		std::error_code ec;
+		if (!fs::is_directory(dir, ec)) {
+			return;
+		}
+		Killmove* tplFront = nullptr;
+		Killmove* tplSneak = nullptr;
+		for (auto& km : _all) {
+			if (km.source != kVanilla || km.creature || Lower(km.file) != "skyrim.esm" || !km.idle->parentIdle) {
+				continue;
+			}
+			auto& t = km.sneak ? tplSneak : tplFront;
+			if (!t) {
+				t = &km;
+			}
+		}
+		if (!tplFront) {
+			logger::warn("Kaputt lists: no vanilla killmove to hang them under");
+			return;
+		}
+		if (!tplSneak) {
+			tplSneak = tplFront;
+		}
+		std::unordered_set<std::string> known;
+		for (auto& km : _all) {
+			known.insert(Lower(km.event));
+		}
+		auto factory = RE::IFormFactory::GetConcreteFormFactoryByType<RE::TESIdleForm>();
+		if (!factory) {
+			return;
+		}
+		std::vector<Killmove> made;
+		for (auto& entry : fs::directory_iterator(dir, ec)) {
+			if (!entry.is_regular_file() || Lower(entry.path().extension().string()) != ".json") {
+				continue;
+			}
+			auto file = entry.path().filename().string();
+			auto fl = Lower(file);
+			int  source = kVanilla;
+			if (fl.find("lbk") != std::string::npos || fl.find("lowblow") != std::string::npos || fl.find("low-blow") != std::string::npos ||
+				fl.find("low_blow") != std::string::npos) {
+				source = kLowBlow;
+			} else if (fl.find("snusnu") != std::string::npos || fl.find("tttl") != std::string::npos || fl.find("thicc") != std::string::npos) {
+				source = kThicc;
+			}
+			nlohmann::json j;
+			try {
+				std::ifstream in(entry.path());
+				j = nlohmann::json::parse(in);
+			} catch (...) {
+				logger::warn("Kaputt list {}: could not be read", file);
+				continue;
+			}
+			if (!j.is_object()) {
+				continue;
+			}
+			int added = 0;
+			for (auto& [name, tagsJ] : j.items()) {
+				if (!tagsJ.is_array()) {
+					continue;
+				}
+				std::set<std::string> tags;
+				for (auto& t : tagsJ) {
+					if (t.is_string()) {
+						tags.insert(Lower(t.get<std::string>()));
+					}
+				}
+				// for a human attacker on a human victim
+				bool attackerRace = false, attackerHuman = tags.contains("a_human");
+				bool victimHuman = tags.contains("v_human") || tags.contains("v_female") || tags.contains("v_male");
+				for (auto& t : tags) {
+					if (t.starts_with("a_") && t != "a_human" && !t.starts_with("a_all") && t.find("1h") == std::string::npos &&
+						t.find("2h") == std::string::npos && t.find("h2h") == std::string::npos && t.find("dagger") == std::string::npos &&
+						t.find("unarmed") == std::string::npos) {
+						attackerRace = true;  // a creature attacker (werewolf, vampire lord...)
+					}
+				}
+				if ((attackerRace && !attackerHuman) || !victimHuman) {
+					continue;
+				}
+				std::string event = "pa_" + name;
+				if (!known.insert(Lower(event)).second) {
+					continue;  // a plugin already has an idle for it
+				}
+				unsigned weapons = 0;
+				bool     any = tags.contains("a_all") || tags.contains("a_all_r");
+				for (auto& t : tags) {
+					if (!t.starts_with("a_") || t.starts_with("a_all")) {
+						continue;
+					}
+					if (t.find("h2h") != std::string::npos || t.find("unarmed") != std::string::npos) {
+						weapons |= kWH2H;
+					} else if (t.find("dagger") != std::string::npos) {
+						weapons |= kWDagger;
+					} else if (t.find("2h") != std::string::npos) {
+						weapons |= kW2H;
+					} else if (t.find("1h") != std::string::npos) {
+						weapons |= kW1H;
+					}
+				}
+				bool sneak = tags.contains("sneak");
+				auto tpl = sneak ? tplSneak : tplFront;
+				auto idle = factory->Create();
+				if (!idle) {
+					continue;
+				}
+				idle->data = tpl->idle->data;
+				idle->conditions.head = nullptr;
+				idle->childIdles = nullptr;
+				idle->parentIdle = tpl->idle->parentIdle;
+				idle->prevIdle = nullptr;
+				idle->animFileName = tpl->idle->animFileName;
+				idle->animEventName = event;
+				Killmove km;
+				km.idle = idle;
+				km.event = event;
+				km.editorID = "Zan_" + name;
+				km.file = file;
+				km.source = source;
+				km.sneak = sneak;
+				km.runtime = true;
+				km.weapons = any ? 0 : weapons;
+				made.push_back(std::move(km));
+				++added;
+			}
+			logger::info("Kaputt list {}: {} killmoves added as {}", file, added, SourceName(source));
+		}
+		for (auto& km : made) {
+			_all.push_back(std::move(km));
+		}
 	}
 
 	void Core::Block(Killmove* a_km)
@@ -346,33 +521,46 @@ namespace Zan
 				return RE::BSContainer::ForEachResult::kContinue;
 			});
 		}
-		// a marked enemy that heals a little (potion, regeneration) stays executable for 2 s
+		// a marked enemy that heals (potion, regeneration) stays executable for 5 s
 		for (auto it = _marked.begin(); it != _marked.end();) {
 			auto a = it->second.handle.get();
-			bool keep = a && !a->IsDead() && !InPair(a.get()) && _clock - it->second.last < 2.0f;
+			bool keep = a && !a->IsDead() && !InPair(a.get()) && _clock - it->second.last < 5.0f;
 			it = keep ? std::next(it) : _marked.erase(it);
 		}
 	}
 
-	RE::Actor* Core::PickVictim(RE::PlayerCharacter* a_player)
+	// The marked enemy in front within reach; otherwise the nearest marked one around (wounded enemies back off
+	// and circle) within twice the reach - the pair pulls it in.
+	RE::Actor* Core::PickVictim(RE::PlayerCharacter* a_player, bool& a_tooFar)
 	{
 		auto&      s = Settings::Get();
 		RE::Actor* best = nullptr;
 		float      bestD = s.range;
+		RE::Actor* around = nullptr;
+		float      aroundD = s.range * 2.0f;
+		a_tooFar = false;
 		for (auto& [id, m] : _marked) {
 			auto a = m.handle.get();
-			if (!a || a->IsDead()) {
+			if (!a || a->IsDead() || InPair(a.get())) {
 				continue;
 			}
 			float d = a->GetPosition().GetDistance(a_player->GetPosition());
 			float ang = std::abs(a_player->GetHeadingAngle(a->GetPosition(), true));
 			float dz = std::abs(a->GetPositionZ() - a_player->GetPositionZ());
-			if (d <= bestD && ang <= s.cone && dz <= 50.0f) {
+			if (dz > 80.0f) {
+				continue;
+			}
+			if (d <= bestD && ang <= s.cone) {
 				bestD = d;
 				best = a.get();
 			}
+			if (d <= aroundD) {
+				aroundD = d;
+				around = a.get();
+			}
+			a_tooFar = true;
 		}
-		return best;
+		return best ? best : around;
 	}
 
 	RE::Actor* Core::NearestEnemy(RE::PlayerCharacter* a_player)
@@ -496,7 +684,11 @@ namespace Zan
 				continue;
 			}
 			// a chosen animation (custom list / test) may be played with any weapon
-			if (!Fits(km.idle, a_player, a_victim, chosen)) {
+			if (km.runtime) {
+				if (!chosen && km.weapons && !(km.weapons & PlayerWeapon(a_player))) {
+					continue;
+				}
+			} else if (!Fits(km.idle, a_player, a_victim, chosen)) {
 				continue;
 			}
 			bySource[km.source][km.event].push_back(&km);
@@ -729,13 +921,19 @@ namespace Zan
 		if (!s.enabled || !player || _play.active || InPair(player)) {
 			return;
 		}
-		auto victim = PickVictim(player);
+		bool tooFar = false;
+		auto victim = PickVictim(player, tooFar);
+		if (!victim && tooFar) {
+			logger::info("Execute: the marked enemy is too far");
+			Notify("\xE5\x8F\xAF\xE8\x99\x95\xE6\xB1\xBA\xE7\x9A\x84\xE6\x95\xB5\xE4\xBA\xBA\xE5\xA4\xAA\xE9\x81\xA0");  // 可處決的敵人太遠
+			return;
+		}
 		if (!victim) {
-			logger::info("Execute: no executable enemy in front ({} marked)", _marked.size());
+			logger::info("Execute: no executable enemy ({} marked)", _marked.size());
 			Notify("\xE9\x99\x84\xE8\xBF\x91\xE6\xB2\x92\xE6\x9C\x89\xE5\x8F\xAF\xE8\x99\x95\xE6\xB1\xBA\xE7\x9A\x84\xE6\x95\xB5\xE4\xBA\xBA");  // 附近沒有可處決的敵人
 			return;
 		}
-		logger::info("Execute {}:", victim->GetDisplayFullName());
+		logger::info("Execute {} ({:.0f} away):", victim->GetDisplayFullName(), victim->GetPosition().GetDistance(player->GetPosition()));
 		Start(player, victim, {});
 	}
 
