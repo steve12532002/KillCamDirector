@@ -782,10 +782,11 @@ namespace Zan
 			st->actorState1.knockState = RE::KNOCK_STATE_ENUM::kNormal;
 			a_victim->NotifyAnimationGraph(kGetUpEnd);
 		}
-		// the player faces the enemy; the enemy is placed and turned by the pair itself
+		// The player is NOT turned: an instant turn (and the jump into place) whipped cloth/hair physics and
+		// motion blur across the screen. The enemy faces the player instead and the pair places it in front.
 		auto pp = a_player->GetPosition();
 		auto vp = a_victim->GetPosition();
-		a_player->SetHeading(std::atan2(vp.x - pp.x, vp.y - pp.y));
+		a_victim->SetHeading(std::atan2(pp.x - vp.x, pp.y - vp.y));
 
 		// for this one call the idle and its parents carry no conditions (their random gates would refuse it;
 		// what the animation is for was checked by Order)
