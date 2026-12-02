@@ -222,6 +222,8 @@ namespace Zan::UI
 			changed |= ImGuiMCP::SliderFloat("Range", &s.range, 120.0f, 500.0f, "%.0f units");
 			changed |= ImGuiMCP::SliderFloat("Aim cone", &s.cone, 20.0f, 180.0f, "%.0f deg");
 			changed |= ImGuiMCP::Checkbox("Creatures too (creature killmoves only)", &s.creatures);
+			changed |= ImGuiMCP::Checkbox("Bring the enemy to you (you are not dragged into place)", &s.pullIn);
+			changed |= ImGuiMCP::Checkbox("Reset cloth/hair physics when the killmove starts (HDT-SMP)", &s.physicsReset);
 			if (ImGuiMCP::Button("Test: random killmove on the nearest enemy (any health)")) {
 				core.Test();
 			}

@@ -173,7 +173,20 @@ namespace Zan
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		bool InstallRoomBypass()
+		// HDT-SMP's console command: its cloth and hair start again from the pose they have now
+	void ResetPhysics()
+	{
+		auto factory = RE::IFormFactory::GetConcreteFormFactoryByType<RE::Script>();
+		auto script = factory ? factory->Create() : nullptr;
+		if (!script) {
+			return;
+		}
+		script->SetCommand("smp reset");
+		script->CompileAndRun(nullptr);
+		delete script;
+	}
+
+	bool InstallRoomBypass()
 		{
 			if (!REL::Module::IsAE() || REL::Module::get().version() != REL::Version(1, 6, 1170, 0)) {
 				return false;
@@ -753,6 +766,18 @@ namespace Zan
 			Notify("\xE6\xB2\x92\xE6\x9C\x89\xE5\x8F\xAF\xE7\x94\xA8\xE7\x9A\x84\xE8\x99\x95\xE6\xB1\xBA\xE5\x8B\x95\xE4\xBD\x9C");  // 沒有可用的處決動作
 			return;
 		}
+		// The pair moves whoever is out of place in a single frame; when that was the player, cloth and hair
+		// physics stretched across the whole distance. The enemy is put in place instead (it carries no physics
+		// worth keeping): right in front of the player, facing it.
+		if (Settings::Get().pullIn) {
+			auto  pp = a_player->GetPosition();
+			float h = a_player->GetHeading(false);
+			auto  spot = RE::NiPoint3{ pp.x + std::sin(h) * 90.0f, pp.y + std::cos(h) * 90.0f, pp.z };
+			if (a_victim->GetPosition().GetDistance(spot) > 15.0f) {
+				a_victim->SetPosition(spot, true);
+			}
+			a_victim->SetHeading(h + RE::NI_PI);
+		}
 		_play = Play{};
 		_play.active = true;
 		_play.victim = a_victim->GetHandle();
@@ -862,6 +887,9 @@ namespace Zan
 		if (pIn && !_play.playerIn) {
 			_play.playerIn = true;
 			logger::info("    you in the pair after {:.2f}s", _play.timer);
+			if (Settings::Get().physicsReset) {
+				ResetPhysics();
+			}
 		}
 		if (vIn && !_play.victimIn) {
 			_play.victimIn = true;
