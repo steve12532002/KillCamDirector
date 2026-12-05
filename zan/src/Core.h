@@ -114,6 +114,8 @@ namespace Zan
 		void                   Start(RE::PlayerCharacter* a_player, RE::Actor* a_victim, const std::string& a_only);
 		bool                   TryStart(RE::PlayerCharacter* a_player, RE::Actor* a_victim);
 		void                   CheckEvents(RE::PlayerCharacter* a_player);
+		bool                   HasKillmove(RE::PlayerCharacter* a_player, RE::Actor* a_victim);
+		void                   FinishTick(RE::PlayerCharacter* a_player, float a_dt);
 		void                   PlayTick(RE::PlayerCharacter* a_player, float a_dt);
 
 		std::vector<Killmove>                 _all;
@@ -128,6 +130,10 @@ namespace Zan
 		Killmove*                             _lastPlayed{ nullptr };
 		std::unordered_set<std::string>       _blocked;
 		bool                                  _eventsChecked{ false };
+		bool                                  _quiet{ false };                   // Order() without logging
+		std::unordered_map<std::uint64_t, bool> _hasKillmove;                    // race + weapon + sneaking -> any killmove
+		RE::ActorHandle                       _finish;                           // a killmove victim to see dead
+		float                                 _finishTimer{ 0.0f };
 		std::unordered_map<std::string, int>  _strikes;  // refused while another animation was accepted
 		std::unordered_set<std::string>       _sessionBlocked;  // accepted but never started: left out until restart
 		std::mutex                            _markerLock;

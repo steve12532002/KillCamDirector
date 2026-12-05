@@ -493,6 +493,7 @@ namespace Zan
 
 	void Core::Block(Killmove* a_km)
 	{
+		_hasKillmove.clear();
 		if (!a_km || !_blocked.insert(a_km->editorID).second) {
 			return;
 		}
@@ -504,6 +505,7 @@ namespace Zan
 
 	void Core::ClearBlocked()
 	{
+		_hasKillmove.clear();
 		_blocked.clear();
 		Settings::Get().blocked.clear();
 		Settings::Get().Save();
@@ -538,7 +540,7 @@ namespace Zan
 	{
 		if (auto pl = RE::ProcessLists::GetSingleton()) {
 			pl->ForEachHighActor([&](RE::Actor* a) {
-				if (IsExecutable(a_player, a)) {
+				if (IsExecutable(a_player, a) && HasKillmove(a_player, a)) {
 					_marked[a->GetFormID()] = Mark{ a->GetHandle(), _clock };
 				}
 				return RE::BSContainer::ForEachResult::kContinue;
@@ -550,6 +552,24 @@ namespace Zan
 			bool keep = a && !a->IsDead() && !InPair(a.get()) && _clock - it->second.last < 5.0f;
 			it = keep ? std::next(it) : _marked.erase(it);
 		}
+	}
+
+	// Is there any killmove for this kind of enemy with the weapon in hand? (a giant frostbite spider has none:
+	// it is not marked at all instead of the key doing nothing). Cached per race, weapon and sneaking.
+	bool Core::HasKillmove(RE::PlayerCharacter* a_player, RE::Actor* a_victim)
+	{
+		auto race = a_victim->GetRace();
+		auto obj = a_player->GetEquippedObject(false);
+		std::uint64_t key = (static_cast<std::uint64_t>(race ? race->GetFormID() : 0) << 32) ^
+		                    (static_cast<std::uint64_t>(obj ? obj->GetFormID() : 0) << 1) ^ (a_player->IsSneaking() ? 1u : 0u);
+		if (auto it = _hasKillmove.find(key); it != _hasKillmove.end()) {
+			return it->second;
+		}
+		_quiet = true;
+		bool any = !Order(a_player, a_victim, {}).empty();
+		_quiet = false;
+		_hasKillmove[key] = any;
+		return any;
 	}
 
 	// The marked enemy in front within reach; otherwise the nearest marked one around (wounded enemies back off
@@ -752,7 +772,9 @@ namespace Zan
 			order.push_back(recs[pickRec(_rng)]);
 			events.erase(ev);
 		}
-		logger::info("  {} animations fit{}", total, custom ? " (custom list " + category + ")" : "");
+		if (!_quiet) {
+			logger::info("  {} animations fit{}", total, custom ? " (custom list " + category + ")" : "");
+		}
 		return order;
 	}
 
@@ -769,7 +791,7 @@ namespace Zan
 		// The pair moves whoever is out of place in a single frame; when that was the player, cloth and hair
 		// physics stretched across the whole distance. The enemy is put in place instead (it carries no physics
 		// worth keeping): right in front of the player, facing it.
-		if (Settings::Get().pullIn) {
+		if (Settings::Get().pullIn && IsHumanoid(a_victim)) {  // creatures (a giant...) need their own distance
 			auto  pp = a_player->GetPosition();
 			float h = a_player->GetHeading(false);
 			auto  spot = RE::NiPoint3{ pp.x + std::sin(h) * 90.0f, pp.y + std::cos(h) * 90.0f, pp.z };
@@ -843,6 +865,7 @@ namespace Zan
 			logger::info("    {} ({}) was refused ({}x)", r->event, r->editorID, n);
 			if (n >= 3) {
 				_sessionBlocked.insert(r->editorID);
+				_hasKillmove.clear();
 				logger::info("    {} left out until the game restarts", r->editorID);
 			}
 		}
@@ -907,6 +930,7 @@ namespace Zan
 			if (_play.km) {
 				logger::info("  {} did not start - left out until the game restarts", _play.km->editorID);
 				_sessionBlocked.insert(_play.km->editorID);
+				_hasKillmove.clear();
 			}
 			_lastResult = "did not start";
 			_play = Play{};
@@ -936,10 +960,38 @@ namespace Zan
 			return;
 		}
 		logger::info("    pair over after {:.1f}s", _play.timer);
-		if (victim && !victim->IsDead()) {
-			victim->KillImpl(a_player, 0.0f, true, true);
-		}
+		_finish = _play.victim;
+		_finishTimer = 0.0f;
 		_play = Play{};
+		FinishTick(a_player, 0.0f);
+	}
+
+	// The killmove is over: the enemy has to end up really dead. A creature killmove can leave it alive, or
+	// stuck "dying" on its feet (a giant stood there, no longer hostile): killed, then forced dead.
+	void Core::FinishTick(RE::PlayerCharacter* a_player, float a_dt)
+	{
+		auto victim = _finish.get();
+		auto st = victim ? victim->AsActorState() : nullptr;
+		if (!victim || !st || st->GetLifeState() == RE::ACTOR_LIFE_STATE::kDead) {
+			_finish.reset();
+			return;
+		}
+		bool first = _finishTimer == 0.0f;
+		_finishTimer += a_dt;
+		if (first || (_finishTimer >= 0.5f && _finishTimer - a_dt < 0.5f)) {
+			if (st->GetLifeState() != RE::ACTOR_LIFE_STATE::kDying) {
+				victim->KillImpl(a_player, 0.0f, true, true);
+			}
+			if (first) {
+				_finishTimer = 0.0001f;
+			}
+			return;
+		}
+		if (_finishTimer >= 4.0f) {
+			logger::info("    the enemy was still not dead 4 s after the killmove - forced");
+			victim->KillImmediate();
+			_finish.reset();
+		}
 	}
 
 	// ---------------------------------------------------------------- input / update
@@ -979,6 +1031,7 @@ namespace Zan
 		for (auto& km : _all) {
 			if (km.runtime && !events.contains(Lower(km.event))) {
 				_sessionBlocked.insert(km.editorID);
+				_hasKillmove.clear();
 				missing.insert(std::string(SourceName(km.source)) + ": " + km.event);
 			}
 		}
@@ -1044,11 +1097,16 @@ namespace Zan
 		if (_play.active) {
 			PlayTick(a_player, a_dt);
 		}
+		if (_finish) {
+			FinishTick(a_player, a_dt);
+		}
 	}
 
 	void Core::OnPreLoad()
 	{
 		_play = Play{};
+		_finish.reset();
+		_hasKillmove.clear();
 		_marked.clear();
 	}
 }
