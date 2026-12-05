@@ -101,6 +101,8 @@ namespace Zan
 			bool                   victimIn{ false };
 			float                  endTimer{ 0.0f };
 			std::set<Killmove*>    refused;  // animations refused for their whole turn
+			std::size_t            placed{ SIZE_MAX };  // the order index the enemy was put in place for
+			RE::NiPoint3           playerFrom;          // where the player stood before the pair
 		};
 
 		Core() = default;
@@ -115,6 +117,10 @@ namespace Zan
 		bool                   TryStart(RE::PlayerCharacter* a_player, RE::Actor* a_victim);
 		void                   CheckEvents(RE::PlayerCharacter* a_player);
 		bool                   HasKillmove(RE::PlayerCharacter* a_player, RE::Actor* a_victim);
+		void                   Place(RE::PlayerCharacter* a_player, RE::Actor* a_victim, const Killmove* a_km);
+		void                   Learn(RE::PlayerCharacter* a_player, RE::Actor* a_victim, const Killmove* a_km);
+		void                   LoadOffsets();
+		void                   SaveOffsets() const;
 		void                   FinishTick(RE::PlayerCharacter* a_player, float a_dt);
 		void                   PlayTick(RE::PlayerCharacter* a_player, float a_dt);
 
@@ -130,7 +136,14 @@ namespace Zan
 		Killmove*                             _lastPlayed{ nullptr };
 		std::unordered_set<std::string>       _blocked;
 		bool                                  _eventsChecked{ false };
-		bool                                  _quiet{ false };                   // Order() without logging
+		bool                                  _quiet{ false };
+		struct Offset
+		{
+			float forward{ 0.0f };  // the enemy's place in front of the player, in the player's frame
+			float side{ 0.0f };
+			float turn{ 0.0f };     // the enemy's heading relative to the player's
+		};
+		std::map<std::string, Offset>         _offsets;  // per animation event, as the pair placed them                   // Order() without logging
 		std::unordered_map<std::uint64_t, bool> _hasKillmove;                    // race + weapon + sneaking -> any killmove
 		RE::ActorHandle                       _finish;                           // a killmove victim to see dead
 		float                                 _finishTimer{ 0.0f };

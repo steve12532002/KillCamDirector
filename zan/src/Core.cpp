@@ -311,6 +311,7 @@ namespace Zan
 		}
 
 		ImportKaputt();
+		LoadOffsets();
 
 		// group the records by animation (one killmove mod registers the same animation many times)
 		std::map<std::string, std::size_t> index;
@@ -554,6 +555,93 @@ namespace Zan
 		}
 	}
 
+	// The pair puts both actors where the animation wants them, in one frame. When that moved the player, cloth and
+	// hair physics stretched across the distance. So the enemy is put there first: where the pair placed it the
+	// last time this animation played (learned, kept in Zan_Offsets.ini), or a guess from its size the first time.
+	void Core::Place(RE::PlayerCharacter* a_player, RE::Actor* a_victim, const Killmove* a_km)
+	{
+		if (!Settings::Get().pullIn || !a_km) {
+			return;
+		}
+		Offset o;
+		if (auto it = _offsets.find(Lower(a_km->event)); it != _offsets.end()) {
+			o = it->second;
+		} else {
+			float radius = 0.0f;
+			if (!IsHumanoid(a_victim)) {
+				auto bmin = a_victim->GetBoundMin();
+				auto bmax = a_victim->GetBoundMax();
+				radius = std::max({ std::abs(bmin.x), std::abs(bmin.y), std::abs(bmax.x), std::abs(bmax.y) }) * a_victim->GetScale();
+				radius = std::clamp(radius - 30.0f, 0.0f, 250.0f);
+			}
+			o.forward = 90.0f + radius;
+			o.turn = RE::NI_PI;
+		}
+		auto  pp = _play.playerFrom;
+		float h = a_player->GetHeading(false);
+		float s = std::sin(h), c = std::cos(h);
+		RE::NiPoint3 spot{ pp.x + s * o.forward + c * o.side, pp.y + c * o.forward - s * o.side, a_player->GetPositionZ() };
+		if (a_victim->GetPosition().GetDistance(spot) > 5.0f) {
+			a_victim->SetPosition(spot, true);
+		}
+		a_victim->SetHeading(h + o.turn);
+	}
+
+	void Core::Learn(RE::PlayerCharacter* a_player, RE::Actor* a_victim, const Killmove* a_km)
+	{
+		auto  pp = a_player->GetPosition();
+		auto  vp = a_victim->GetPosition();
+		float h = a_player->GetHeading(false);
+		float dx = vp.x - pp.x, dy = vp.y - pp.y;
+		float s = std::sin(h), c = std::cos(h);
+		Offset o;
+		o.forward = dx * s + dy * c;
+		o.side = dx * c - dy * s;
+		o.turn = a_victim->GetHeading(false) - h;
+		float moved = pp.GetDistance(_play.playerFrom);
+		if (std::hypot(o.forward, o.side) > 400.0f) {
+			return;  // not a believable pair placement
+		}
+		auto key = Lower(a_km->event);
+		bool known = _offsets.contains(key);
+		_offsets[key] = o;
+		logger::info("    pair placement: enemy {:.0f} ahead, {:.0f} aside; you were moved {:.0f}{}", o.forward, o.side, moved,
+			known ? "" : " (learned)");
+		if (!known || moved > 10.0f) {
+			SaveOffsets();
+		}
+	}
+
+	void Core::LoadOffsets()
+	{
+		std::ifstream in("Data/SKSE/Plugins/Zan_Offsets.ini");
+		std::string   line;
+		while (std::getline(in, line)) {
+			auto eq = line.find('=');
+			if (eq == std::string::npos || line.starts_with(';')) {
+				continue;
+			}
+			std::string key = line.substr(0, eq);
+			while (!key.empty() && key.back() == ' ') {
+				key.pop_back();
+			}
+			Offset o;
+			if (std::sscanf(line.c_str() + eq + 1, " %f , %f , %f", &o.forward, &o.side, &o.turn) == 3) {
+				_offsets[Lower(key)] = o;
+			}
+		}
+		logger::info("{} learned pair placements", _offsets.size());
+	}
+
+	void Core::SaveOffsets() const
+	{
+		std::ofstream out("Data/SKSE/Plugins/Zan_Offsets.ini", std::ios::trunc);
+		out << "; where each killmove's pair puts the enemy (ahead, aside, turn) - learned by Zan, safe to delete\n";
+		for (auto& [k, o] : _offsets) {
+			out << k << " = " << o.forward << ", " << o.side << ", " << o.turn << "\n";
+		}
+	}
+
 	// Is there any killmove for this kind of enemy with the weapon in hand? (a giant frostbite spider has none:
 	// it is not marked at all instead of the key doing nothing). Cached per race, weapon and sneaking.
 	bool Core::HasKillmove(RE::PlayerCharacter* a_player, RE::Actor* a_victim)
@@ -788,22 +876,11 @@ namespace Zan
 			Notify("\xE6\xB2\x92\xE6\x9C\x89\xE5\x8F\xAF\xE7\x94\xA8\xE7\x9A\x84\xE8\x99\x95\xE6\xB1\xBA\xE5\x8B\x95\xE4\xBD\x9C");  // 沒有可用的處決動作
 			return;
 		}
-		// The pair moves whoever is out of place in a single frame; when that was the player, cloth and hair
-		// physics stretched across the whole distance. The enemy is put in place instead (it carries no physics
-		// worth keeping): right in front of the player, facing it.
-		if (Settings::Get().pullIn && IsHumanoid(a_victim)) {  // creatures (a giant...) need their own distance
-			auto  pp = a_player->GetPosition();
-			float h = a_player->GetHeading(false);
-			auto  spot = RE::NiPoint3{ pp.x + std::sin(h) * 90.0f, pp.y + std::cos(h) * 90.0f, pp.z };
-			if (a_victim->GetPosition().GetDistance(spot) > 15.0f) {
-				a_victim->SetPosition(spot, true);
-			}
-			a_victim->SetHeading(h + RE::NI_PI);
-		}
 		_play = Play{};
 		_play.active = true;
 		_play.victim = a_victim->GetHandle();
 		_play.order = std::move(order);
+		_play.playerFrom = a_player->GetPosition();
 		TryStart(a_player, a_victim);  // usually accepted at once; PlayTick keeps trying briefly otherwise
 	}
 
@@ -814,6 +891,11 @@ namespace Zan
 			return false;
 		}
 		auto km = _play.order[_play.index];
+
+		if (_play.placed != _play.index) {
+			Place(a_player, a_victim, _play.order[_play.index]);
+			_play.placed = _play.index;
+		}
 
 		// both sides free: no attack, stagger or block running into the pair
 		static const RE::BSFixedString kAttackStop("attackStop");
@@ -917,6 +999,9 @@ namespace Zan
 		if (vIn && !_play.victimIn) {
 			_play.victimIn = true;
 			logger::info("    enemy in the pair after {:.2f}s", _play.timer);
+			if (victim && _play.km) {
+				Learn(a_player, victim.get(), _play.km);
+			}
 			if (auto km = _play.km) {
 				km->started++;
 				_recent.push_back(km->event);
