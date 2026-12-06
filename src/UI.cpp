@@ -10,6 +10,9 @@
 
 #include "SKSEMenuFramework.h"
 
+#include <fstream>
+#include <map>
+
 #include "Director.h"
 #include "Settings.h"
 #include "UI.h"
@@ -36,6 +39,52 @@ namespace KCD::UI
 			ImGuiMCP::ImDrawListManager::AddRectFilled(dl, ImGuiMCP::ImVec2{ 0, h - bar }, ImGuiMCP::ImVec2{ w, h }, IM_COL32(0, 0, 0, 255), 0.0f, 0);
 		}
 
+		// A title picture (Titles/*.png, blood-dripping letters): loaded once, drawn centred, slamming in.
+		struct TitleTex
+		{
+			ImGuiMCP::ImTextureID id{ 0 };
+			float                 w{ 0 }, h{ 0 };
+			bool                  tried{ false };
+		};
+
+		bool DrawTitleImage(const char* a_file, float a_w, float a_h, float a_alpha, float a_size)
+		{
+			static std::map<std::string, TitleTex> cache;
+			auto& t = cache[a_file];
+			if (!t.tried) {
+				t.tried = true;
+				std::string path = std::string("Data\\SKSE\\Plugins\\KillCamDirector\\Titles\\") + a_file;
+				// the picture's size from its PNG header
+				std::ifstream in(path, std::ios::binary);
+				unsigned char hdr[24]{};
+				if (in.read(reinterpret_cast<char*>(hdr), 24)) {
+					t.w = static_cast<float>((hdr[16] << 24) | (hdr[17] << 16) | (hdr[18] << 8) | hdr[19]);
+					t.h = static_cast<float>((hdr[20] << 24) | (hdr[21] << 16) | (hdr[22] << 8) | hdr[23]);
+				}
+				ImGuiMCP::ImVec2 size{ 0, 0 };
+				static auto load = SKSEMenuFramework::Model::Internal::GetFunction<SKSEMenuFramework::Model::LoadTextureFuction>("LoadTexture");
+				t.id = load ? load(path.c_str(), &size) : 0;
+				if (size.x > 0 && size.y > 0) {
+					t.w = size.x;
+					t.h = size.y;
+				}
+				logger::info("Title picture {}: {} ({:.0f} x {:.0f})", path, t.id ? "loaded" : "COULD NOT BE LOADED - using text", t.w, t.h);
+			}
+			if (!t.id || t.w <= 0 || t.h <= 0) {
+				return false;
+			}
+			float aspect = t.w / t.h;
+			// wide titles fill ~60% of the width, square ones ~55% of the height
+			float dh = aspect > 1.5f ? std::min(a_w * 0.62f / aspect, a_h * 0.4f) : a_h * 0.55f;
+			dh *= a_size * (1.0f + 0.5f * (1.0f - a_alpha) * (1.0f - a_alpha));
+			float dw = dh * aspect;
+			float cx = a_w * 0.5f, cy = a_h * 0.55f;
+			auto  dl = ImGuiMCP::GetForegroundDrawList();
+			ImGuiMCP::ImDrawListManager::AddImage(dl, t.id, ImGuiMCP::ImVec2{ cx - dw * 0.5f, cy - dh * 0.5f }, ImGuiMCP::ImVec2{ cx + dw * 0.5f, cy + dh * 0.5f },
+				ImGuiMCP::ImVec2{ 0, 0 }, ImGuiMCP::ImVec2{ 1, 1 }, IM_COL32(255, 255, 255, static_cast<int>(255 * a_alpha)));
+			return true;
+		}
+
 		// dark screen edges and the final title (FATALITY...)
 		void __stdcall DrawOverlay()
 		{
@@ -58,10 +107,19 @@ namespace KCD::UI
 				M::AddRectFilledMultiColor(dl, ImGuiMCP::ImVec2{ 0, h - by }, ImGuiMCP::ImVec2{ w, h }, none, none, edge, edge);
 			}
 			auto [text, rgb, alpha] = d.CurrentTitle();
+			auto& st = Settings::Get();
+			if (text && *text && alpha > 0.0f && st.titleStyle == 0) {
+				return;
+			}
+			if (text && *text && alpha > 0.0f && (st.titleStyle == 1 || st.titleStyle == 2)) {
+				if (DrawTitleImage(st.titleStyle == 1 ? "Fatality.png" : "Zan.png", w, h, alpha, st.titleSize)) {
+					return;
+				}
+			}
 			if (text && *text && alpha > 0.0f) {
 				auto  dl = ImGuiMCP::GetForegroundDrawList();
 				auto  font = ImGuiMCP::GetFont();
-				float size = h * 0.13f;
+				float size = h * 0.13f * st.titleSize;
 				auto  ts = ImGuiMCP::ImFontManger::CalcTextSizeA(font, size, 1e9f, 0.0f, text, nullptr, nullptr);
 				// slams in: starts larger, settles
 				float scale = 1.0f + 0.6f * (1.0f - alpha) * (1.0f - alpha);
@@ -147,6 +205,15 @@ namespace KCD::UI
 			if (s.slowMode == 1) {
 				changed |= ImGuiMCP::SliderFloat("Seconds per hit", &s.slowDuration, 0.2f, 2.5f, "%.1f s");
 			}
+
+			ImGuiMCP::SeparatorText("Title (presets with a title, e.g. Fatality)");
+			const char* titleItems[] = { "Off", "FATALITY (blood)", "\xE6\x96\xAC (blood)", "Plain text" };
+			int         titleIdx = std::clamp(s.titleStyle, 0, 3);
+			if (ImGuiMCP::Combo("Title", &titleIdx, titleItems, 4)) {
+				s.titleStyle = titleIdx;
+				changed = true;
+			}
+			changed |= ImGuiMCP::SliderFloat("Title size", &s.titleSize, 0.4f, 1.8f, "%.2fx");
 
 			ImGuiMCP::SeparatorText("Presets");
 			if (ImGuiMCP::Button("Reload presets from disk")) {

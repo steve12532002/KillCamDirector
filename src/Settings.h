@@ -75,6 +75,9 @@ namespace KCD
 		int   slowMode{ 1 };          // 0 = off, 1 = on each hit / kill (finisher), 2 = whole killmove
 		float slowScale{ 0.25f };     // game speed while slow
 		float slowDuration{ 0.9f };   // real seconds per hit
+		// [Title] the big title over a preset's final shot (presets that have Title=)
+		int   titleStyle{ 1 };     // 0 = off, 1 = FATALITY image, 2 = 斬 image, 3 = the preset's text
+		float titleSize{ 1.0f };   // multiplies the title's size
 		// [Debug]
 		int  axisMode{ -1 };  // -1 auto-detect, 0 = +Y forward, 1 = +X forward
 		bool verbose{ false };

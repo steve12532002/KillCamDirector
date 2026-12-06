@@ -57,6 +57,8 @@ namespace KCD
 			s.slowMode = static_cast<int>(ini.GetLongValue("SlowMotion", "iMode", s.slowMode));
 			s.slowScale = F(ini, "SlowMotion", "fScale", s.slowScale);
 			s.slowDuration = F(ini, "SlowMotion", "fDuration", s.slowDuration);
+			s.titleStyle = static_cast<int>(ini.GetLongValue("Title", "iStyle", s.titleStyle));
+			s.titleSize = F(ini, "Title", "fSize", s.titleSize);
 			s.axisMode = static_cast<int>(ini.GetLongValue("Debug", "iAxisMode", s.axisMode));
 			s.verbose = ini.GetBoolValue("Debug", "bVerbose", s.verbose);
 		}
@@ -90,6 +92,8 @@ namespace KCD
 		ini.SetLongValue("SlowMotion", "iMode", slowMode);
 		ini.SetDoubleValue("SlowMotion", "fScale", slowScale);
 		ini.SetDoubleValue("SlowMotion", "fDuration", slowDuration);
+		ini.SetLongValue("Title", "iStyle", titleStyle);
+		ini.SetDoubleValue("Title", "fSize", titleSize);
 		if (ini.SaveFile(kUserIni) < 0) {
 			logger::warn("Could not save {}", kUserIni);
 		}
