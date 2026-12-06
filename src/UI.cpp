@@ -51,7 +51,7 @@ namespace KCD::UI
 				auto  edge = IM_COL32(0, 0, 0, static_cast<int>(235 * dk));
 				auto  none = IM_COL32(0, 0, 0, 0);
 				float bx = w * 0.30f, by = h * 0.30f;
-				using M = ImGuiMCP::ImDrawListManager;
+				namespace M = ImGuiMCP::ImDrawListManager;
 				M::AddRectFilledMultiColor(dl, ImGuiMCP::ImVec2{ 0, 0 }, ImGuiMCP::ImVec2{ bx, h }, edge, none, none, edge);
 				M::AddRectFilledMultiColor(dl, ImGuiMCP::ImVec2{ w - bx, 0 }, ImGuiMCP::ImVec2{ w, h }, none, edge, edge, none);
 				M::AddRectFilledMultiColor(dl, ImGuiMCP::ImVec2{ 0, 0 }, ImGuiMCP::ImVec2{ w, by }, edge, edge, none, none);
@@ -71,7 +71,7 @@ namespace KCD::UI
 				float x = (w - ts.x) * 0.5f, y = h * 0.62f - ts.y * 0.5f;
 				int   r = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, b = rgb & 0xFF;
 				int   a = static_cast<int>(255 * alpha);
-				using M = ImGuiMCP::ImDrawListManager;
+				namespace M = ImGuiMCP::ImDrawListManager;
 				// dark outline, then the letters
 				for (int ox = -3; ox <= 3; ox += 3) {
 					for (int oy = -3; oy <= 3; oy += 3) {
