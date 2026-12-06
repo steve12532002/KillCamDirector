@@ -41,6 +41,7 @@ namespace KCD
 			s.preset = ini.GetValue("General", "sPreset", s.preset.c_str());
 			s.notifications = ini.GetBoolValue("General", "bNotifications", s.notifications);
 			s.hideUI = ini.GetBoolValue("General", "bHideUI", s.hideUI);
+			s.zanPairsOnly = ini.GetBoolValue("General", "bZanPairsOnly", s.zanPairsOnly);
 			s.forceThirdPerson = ini.GetBoolValue("General", "bForceThirdPerson", s.forceThirdPerson);
 			s.maxPartnerDistance = F(ini, "General", "fMaxPartnerDistance", s.maxPartnerDistance);
 			s.smoothing = F(ini, "General", "fSmoothing", s.smoothing);
@@ -84,6 +85,7 @@ namespace KCD
 		ini.SetUnicode();
 		ini.SetBoolValue("General", "bEnabled", enabled);
 		ini.SetBoolValue("General", "bHideUI", hideUI);
+		ini.SetBoolValue("General", "bZanPairsOnly", zanPairsOnly);
 		ini.SetValue("General", "sPreset", preset.c_str());
 		ini.SetDoubleValue("Override", "fLetterbox", letterboxOverride);
 		ini.SetDoubleValue("Framing", "fDistanceScale", distanceScale);

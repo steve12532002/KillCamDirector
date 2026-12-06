@@ -50,3 +50,9 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 	SKSE::GetMessagingInterface()->RegisterListener(OnMessage);
 	return true;
 }
+
+// KillCam Director asks this so it films Zan's executions but not other paired animations (grabs, throws)
+extern "C" __declspec(dllexport) bool Zan_IsExecuting()
+{
+	return Zan::Core::Get().Executing();
+}

@@ -60,6 +60,7 @@ namespace Zan
 		void OnPreLoad();
 
 		// settings page
+		bool Executing() const { return _play.active; }  // a Zan killmove is being started or playing
 		void Test(const std::string& a_event = {});  // play on the nearest enemy (any health); empty = random
 		std::string WeaponCategory();                // the player's current custom-list category
 

@@ -1,6 +1,8 @@
 #include "PCH.h"
 #include "Director.h"
 
+#include <windows.h>
+
 #include <set>
 
 #include <MinHook.h>
@@ -235,6 +237,23 @@ namespace KCD
 		if (!IsSynced(a_player)) {
 			return false;
 		}
+		// Paired animations without the killmove flag also come from grabs and throws (Grapple...). With Zan
+		// installed, its executions are the only ones of those that get filmed.
+		if (Settings::Get().zanPairsOnly) {
+			using Fn = bool (*)();
+			static Fn zan = [] {
+				auto mod = GetModuleHandleW(L"Zan.dll");
+				return mod ? reinterpret_cast<Fn>(GetProcAddress(mod, "Zan_IsExecuting")) : nullptr;
+			}();
+			if (zan && !zan()) {
+				static bool s_loggedGrab = false;
+				if (!s_loggedGrab) {
+					logger::info("Paired animation that is not a killmove nor a Zan execution (a grab?) - not filming");
+					s_loggedGrab = true;
+				}
+				return false;
+			}
+		}
 		// paired animation (e.g. modded or sneak killmoves that never set the killmove flag):
 		// only film it when the other actor is an enemy / dying, not hugs or feeding scenes
 		auto        partner = FindPartner(a_player);
@@ -254,7 +273,6 @@ namespace KCD
 		}
 		s_loggedNo = !ok;
 		return ok;
-		return partner->IsInKillMove() || partner->IsDead() || partner->IsHostileToActor(a_player) || a_player->IsInCombat();
 	}
 
 	void Director::SetTimeMultiplier(float a_mult)

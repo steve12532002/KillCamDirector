@@ -166,6 +166,7 @@ namespace KCD::UI
 
 			changed |= ImGuiMCP::Checkbox("Enabled", &s.enabled);
 			changed |= ImGuiMCP::Checkbox("Hide the HUD and other on-screen menus during the killmove", &s.hideUI);
+			changed |= ImGuiMCP::Checkbox("Paired animations that are not killmoves: film only Zan's executions (not grabs)", &s.zanPairsOnly);
 
 			// preset picker
 			std::vector<std::string> names{ "Random" };
