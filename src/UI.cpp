@@ -36,6 +36,54 @@ namespace KCD::UI
 			ImGuiMCP::ImDrawListManager::AddRectFilled(dl, ImGuiMCP::ImVec2{ 0, h - bar }, ImGuiMCP::ImVec2{ w, h }, IM_COL32(0, 0, 0, 255), 0.0f, 0);
 		}
 
+		// dark screen edges and the final title (FATALITY...)
+		void __stdcall DrawOverlay()
+		{
+			auto io = ImGuiMCP::GetIO();
+			if (!io) {
+				return;
+			}
+			float w = io->DisplaySize.x;
+			float h = io->DisplaySize.y;
+			auto& d = Director::Get();
+			if (float dk = d.CurrentDarken(); dk > 0.01f) {
+				auto  dl = ImGuiMCP::GetBackgroundDrawList();
+				auto  edge = IM_COL32(0, 0, 0, static_cast<int>(235 * dk));
+				auto  none = IM_COL32(0, 0, 0, 0);
+				float bx = w * 0.30f, by = h * 0.30f;
+				using M = ImGuiMCP::ImDrawListManager;
+				M::AddRectFilledMultiColor(dl, ImGuiMCP::ImVec2{ 0, 0 }, ImGuiMCP::ImVec2{ bx, h }, edge, none, none, edge);
+				M::AddRectFilledMultiColor(dl, ImGuiMCP::ImVec2{ w - bx, 0 }, ImGuiMCP::ImVec2{ w, h }, none, edge, edge, none);
+				M::AddRectFilledMultiColor(dl, ImGuiMCP::ImVec2{ 0, 0 }, ImGuiMCP::ImVec2{ w, by }, edge, edge, none, none);
+				M::AddRectFilledMultiColor(dl, ImGuiMCP::ImVec2{ 0, h - by }, ImGuiMCP::ImVec2{ w, h }, none, none, edge, edge);
+			}
+			auto [text, rgb, alpha] = d.CurrentTitle();
+			if (text && *text && alpha > 0.0f) {
+				auto  dl = ImGuiMCP::GetForegroundDrawList();
+				auto  font = ImGuiMCP::GetFont();
+				float size = h * 0.13f;
+				auto  ts = ImGuiMCP::ImFontManger::CalcTextSizeA(font, size, 1e9f, 0.0f, text, nullptr, nullptr);
+				// slams in: starts larger, settles
+				float scale = 1.0f + 0.6f * (1.0f - alpha) * (1.0f - alpha);
+				size *= scale;
+				ts.x *= scale;
+				ts.y *= scale;
+				float x = (w - ts.x) * 0.5f, y = h * 0.62f - ts.y * 0.5f;
+				int   r = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, b = rgb & 0xFF;
+				int   a = static_cast<int>(255 * alpha);
+				using M = ImGuiMCP::ImDrawListManager;
+				// dark outline, then the letters
+				for (int ox = -3; ox <= 3; ox += 3) {
+					for (int oy = -3; oy <= 3; oy += 3) {
+						if (ox || oy) {
+							M::AddText(dl, font, size, ImGuiMCP::ImVec2{ x + ox * scale, y + oy * scale }, IM_COL32(0, 0, 0, a), text, nullptr, 0.0f, nullptr);
+						}
+					}
+				}
+				M::AddText(dl, font, size, ImGuiMCP::ImVec2{ x, y }, IM_COL32(r, g, b, a), text, nullptr, 0.0f, nullptr);
+			}
+		}
+
 		void __stdcall RenderSettings()
 		{
 			auto& s = Settings::Get();
@@ -123,6 +171,7 @@ namespace KCD::UI
 		}
 		SKSEMenuFramework::SetSection("KillCam Director");
 		SKSEMenuFramework::AddSectionItem("Settings", RenderSettings);
+		SKSEMenuFramework::AddHudElement(DrawOverlay);
 		SKSEMenuFramework::AddHudElement(DrawLetterbox);
 		logger::info("SKSE Menu Framework page registered");
 	}

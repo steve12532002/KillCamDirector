@@ -197,6 +197,7 @@ namespace KCD
 		if (t.find("hitframe") != std::string::npos || t.find("killactor") != std::string::npos ||
 			t.find("decapitate") != std::string::npos) {
 			_hitTriggers.fetch_add(1);
+			_cutTriggers.fetch_add(1);
 			if (Settings::Get().verbose) {
 				logger::info("anim event {}", a_tag);
 			}
@@ -291,7 +292,17 @@ namespace KCD
 			}
 		} else if (_active) {
 			_offTimer += dt;
-			if (!s.enabled || _offTimer >= s.stopDelay) {
+			float hold = _preset ? _preset->hold : 0.0f;
+			if (hold > 0.0f && !_holding && !_shots.empty()) {
+				// the killmove is over: hard cut to the final shot and hold it, title on screen
+				_holding = true;
+				_shot = _shots.size() - 1;
+				_shotTime = 0.0f;
+				_snap = true;
+				_axisInit = false;
+				_titlePreset = _preset;
+			}
+			if (!s.enabled || _offTimer >= std::max(s.stopDelay, hold)) {
 				Stop(a_camera);
 				_offTimer = 0;
 			}
@@ -320,6 +331,10 @@ namespace KCD
 			DetectAxes(player, a_camera);
 		}
 		UpdateLetterbox(dt, 0.0f);
+		{
+			float d = _darken.load();
+			_darken = d < 0.01f ? 0.0f : d + (0.0f - d) * Damp(dt, 0.2f);
+		}
 		UpdateSlowMotion(dt);
 	}
 
@@ -338,8 +353,12 @@ namespace KCD
 		if (!_preset) {
 			_preset = &fallback;
 		}
-		const bool resume = _sinceStop < 1.5f && _preset != nullptr;
+		const bool resume = _sinceStop < 1.5f && _preset != nullptr && !_shots.empty();
 		_active = true;
+		if (_holding) {
+			_holding = false;  // a new killmove during the hold: back to filming
+			_titleAlpha = 0.0f;
+		}
 		_hitTriggers = 0;
 		_outTimer = 0;
 		if (resume) {
@@ -358,7 +377,13 @@ namespace KCD
 		_time = _shotTime = 0;
 		_shot = 0;
 		_hitTriggers = 0;
+		_cutTriggers = 0;
+		_kick = 0;
 		_slowTimer = 0;
+		_shots = _preset->shots;
+		if (_preset->shuffle && _shots.size() > 2) {
+			std::shuffle(_shots.begin(), _shots.end() - 1, _rng);
+		}
 		_outTimer = 0;
 		_partner.reset();
 		if (auto partner = FindPartner(a_player)) {
@@ -380,7 +405,7 @@ namespace KCD
 		_camPos = { w.translate.x, w.translate.y, w.translate.z };
 		_camTarget = { w.translate.x + f.x * 150.0f, w.translate.y + f.y * 150.0f, w.translate.z + f.z * 150.0f };
 
-		auto& shot = _preset->shots.front();
+		auto& shot = _shots.front();
 		_side = shot.side == 1 ? 1 : shot.side == -1 ? -1 : (std::uniform_int_distribution<int>(0, 1)(_rng) ? 1 : -1);
 		_sidePending = shot.side == 0 && shot.anchor == 0 && s.preferFace;
 		_snap = shot.blend <= 0.0f;
@@ -409,6 +434,9 @@ namespace KCD
 			a_camera->GetRuntimeData2().worldFOV = _savedFOV;
 		}
 		_active = false;
+		_holding = false;
+		_titleAlpha = 0.0f;
+		_titlePreset = nullptr;
 		_sinceStop = 0.0f;
 		_outTimer = Settings::Get().blendOut;
 		if (_forcedThird) {
@@ -422,11 +450,32 @@ namespace KCD
 	void Director::UpdateActive(RE::PlayerCharacter* a_player, RE::PlayerCamera* a_camera, float a_dt, float a_gdt)
 	{
 		auto& s = Settings::Get();
-		auto& shots = _preset->shots;
+		auto& shots = _shots;
 
 		_time += a_gdt;
 		_shotTime += a_gdt;
-		while (_shot + 1 < shots.size() && _shotTime >= shots[_shot].duration) {
+		// a hit cuts straight to another shot (not to the final one, not twice within half a second)
+		if (int cuts = _cutTriggers.exchange(0); cuts > 0 && _preset->cutOnHit && !_holding && shots.size() > 2 && _shotTime > 0.5f) {
+			std::size_t next = _shot + 1;
+			if (next >= shots.size() - 1) {
+				next = std::uniform_int_distribution<std::size_t>(0, shots.size() - 2)(_rng);
+				if (next == _shot) {
+					next = (next + 1) % (shots.size() - 1);
+				}
+			}
+			_shot = next;
+			_shotTime = 0.0f;
+			_snap = true;
+			_axisInit = false;
+			_kick = 1.0f;
+			if (!_tight) {
+				_needFraming = true;
+			}
+		}
+		if (_holding) {
+			_titleAlpha = std::min(1.0f, _titleAlpha.load() + a_dt * 4.0f);
+		}
+		while (!_holding && _shot + 1 < shots.size() && _shotTime >= shots[_shot].duration) {
 			_shotTime -= shots[_shot].duration;
 			++_shot;
 			auto& ns = shots[_shot];
@@ -610,7 +659,16 @@ namespace KCD
 
 		Vec f = Normalized(curTarget - curPos, fwd);
 		auto rot = LookRotation({ f.x, f.y, f.z });
-		ApplyCamera(a_camera, _camPos, rot);
+		Vec3 shown = _camPos;
+		if (float amp = _preset->shake * (1.0f + 3.0f * _kick); amp > 0.0f) {
+			// handheld: a few slow sines, plus a jolt right after a hit cut
+			float tt = _time;
+			shown.x += amp * (std::sin(tt * 2.3f) * 0.6f + std::sin(tt * 7.1f) * 0.4f * _kick + std::sin(tt * 0.9f) * 0.4f);
+			shown.y += amp * (std::sin(tt * 1.7f + 1.3f) * 0.6f + std::sin(tt * 8.3f) * 0.4f * _kick);
+			shown.z += amp * (std::sin(tt * 2.9f + 0.7f) * 0.5f + std::sin(tt * 9.7f) * 0.5f * _kick);
+		}
+		_kick = std::max(0.0f, _kick - a_dt * 3.0f);
+		ApplyCamera(a_camera, shown, rot);
 		_lastPos = _camPos;
 		_lastRot = rot;
 
@@ -620,6 +678,10 @@ namespace KCD
 
 		float lb = s.letterboxOverride >= 0.0f ? s.letterboxOverride : _preset->letterbox;
 		UpdateLetterbox(a_dt, lb);
+		{
+			float d = _darken.load();
+			_darken = d + (_preset->darken - d) * Damp(a_dt, 0.2f);
+		}
 		UpdateSlowMotion(a_dt);
 	}
 

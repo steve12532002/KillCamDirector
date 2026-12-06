@@ -26,6 +26,13 @@ namespace KCD
 		std::string       name;
 		std::string       file;
 		float             letterbox{ 0.10f };    // fraction of screen height per bar
+		bool              shuffle{ false };      // play the shots in a random order (the last one stays last)
+		bool              cutOnHit{ false };     // every hit cuts straight to the next shot
+		float             hold{ 0.0f };          // seconds the camera stays on the final shot after the killmove ends
+		std::string       title;                 // big text over the final shot (e.g. FATALITY)
+		std::uint32_t     titleColor{ 0xB01010 };
+		float             darken{ 0.0f };        // dark screen edges, 0..1
+		float             shake{ 0.0f };         // handheld camera shake (game units)
 		std::vector<Shot> shots;
 	};
 

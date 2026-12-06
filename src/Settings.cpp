@@ -120,6 +120,13 @@ namespace KCD
 			p.file = f.filename().string();
 			p.name = ini.GetValue("Preset", "Name", f.stem().string().c_str());
 			p.letterbox = F(ini, "Preset", "Letterbox", p.letterbox);
+			p.shuffle = ini.GetBoolValue("Preset", "Shuffle", false);
+			p.cutOnHit = ini.GetBoolValue("Preset", "CutOnHit", false);
+			p.hold = F(ini, "Preset", "Hold", 0.0f);
+			p.title = ini.GetValue("Preset", "Title", "");
+			p.titleColor = static_cast<std::uint32_t>(std::strtoul(ini.GetValue("Preset", "TitleColor", "B01010"), nullptr, 16));
+			p.darken = std::clamp(F(ini, "Preset", "Darken", 0.0f), 0.0f, 1.0f);
+			p.shake = F(ini, "Preset", "Shake", 0.0f);
 			for (int i = 1; i <= 16; ++i) {
 				auto sec = "Shot" + std::to_string(i);
 				if (ini.GetSectionSize(sec.c_str()) < 0) {

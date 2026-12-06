@@ -20,6 +20,14 @@ namespace KCD
 
 		// UI helpers
 		float CurrentLetterbox() const { return _letterbox.load(); }
+		float CurrentDarken() const { return _darken.load(); }
+		// the final title: text, colour (RGB), alpha 0..1
+		std::tuple<const char*, std::uint32_t, float> CurrentTitle() const
+		{
+			auto p = _titlePreset.load();
+			float a = _titleAlpha.load();
+			return { p && a > 0.0f ? p->title.c_str() : nullptr, p ? p->titleColor : 0u, a };
+		}
 		static void NotifyText(const char* a_msg);
 		bool  IsActive() const { return _active; }
 		const Preset* CurrentPreset() const { return _preset; }
@@ -83,6 +91,13 @@ namespace KCD
 
 		// letterbox (0..0.25)
 		std::atomic<float> _letterbox{ 0 };
+		std::atomic<float> _darken{ 0 };
+		std::atomic<float> _titleAlpha{ 0 };
+		std::atomic<const Preset*> _titlePreset{ nullptr };
+		std::vector<Shot>  _shots;          // this take's shots (shuffled when the preset says so)
+		std::atomic<int>   _cutTriggers{ 0 };
+		bool               _holding{ false };
+		float              _kick{ 0 };       // extra shake right after a cut on a hit
 
 		// axis detection: column index & sign for forward and up
 		int  _fwdCol{ 1 }, _fwdSign{ 1 }, _upCol{ 2 }, _upSign{ 1 };
