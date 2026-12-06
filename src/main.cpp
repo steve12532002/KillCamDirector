@@ -39,3 +39,10 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 	SKSE::GetMessagingInterface()->RegisterListener(OnMessage);
 	return true;
 }
+
+// Other plugins (ComboRank...) ask this to stay out of the picture while the killmove camera films:
+// GetProcAddress(GetModuleHandleW(L"KillCamDirector.dll"), "KillCamDirector_IsFilming")
+extern "C" __declspec(dllexport) bool KillCamDirector_IsFilming()
+{
+	return KCD::Director::Get().IsActive();
+}
