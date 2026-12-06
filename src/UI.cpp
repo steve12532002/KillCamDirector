@@ -10,6 +10,7 @@
 
 #include "SKSEMenuFramework.h"
 
+#include <SimpleIni.h>
 #include <fstream>
 #include <map>
 
@@ -45,7 +46,10 @@ namespace KCD::UI
 			ImGuiMCP::ImTextureID id{ 0 };
 			float                 w{ 0 }, h{ 0 };
 			bool                  tried{ false };
+			int                   cols{ 1 }, rows{ 1 }, frames{ 1 };
+			float                 fps{ 16.0f };
 		};
+		float g_titleTime = 0.0f;  // seconds the title has been on screen
 
 		bool DrawTitleImage(const char* a_file, float a_w, float a_h, float a_alpha, float a_size)
 		{
@@ -68,12 +72,24 @@ namespace KCD::UI
 					t.w = size.x;
 					t.h = size.y;
 				}
-				logger::info("Title picture {}: {} ({:.0f} x {:.0f})", path, t.id ? "loaded" : "COULD NOT BE LOADED - using text", t.w, t.h);
+				CSimpleIniA sheet;
+				sheet.SetUnicode();
+				if (sheet.LoadFile("Data\\SKSE\\Plugins\\KillCamDirector\\Titles\\Titles.ini") >= 0) {
+					t.cols = std::max(1, static_cast<int>(sheet.GetLongValue(a_file, "Columns", 1)));
+					t.rows = std::max(1, static_cast<int>(sheet.GetLongValue(a_file, "Rows", 1)));
+					t.frames = std::clamp(static_cast<int>(sheet.GetLongValue(a_file, "Frames", t.cols * t.rows)), 1, t.cols * t.rows);
+					t.fps = std::max(1.0f, static_cast<float>(sheet.GetDoubleValue(a_file, "FPS", 16.0)));
+				}
+				logger::info("Title picture {}: {} ({:.0f} x {:.0f}, {} frames)", path, t.id ? "loaded" : "COULD NOT BE LOADED - using text", t.w, t.h, t.frames);
 			}
 			if (!t.id || t.w <= 0 || t.h <= 0) {
 				return false;
 			}
-			float aspect = t.w / t.h;
+			float cw = t.w / t.cols, ch = t.h / t.rows;  // one frame of the sheet
+			int   f = std::min(t.frames - 1, static_cast<int>(g_titleTime * t.fps));
+			float u0 = static_cast<float>(f % t.cols) / t.cols, v0 = static_cast<float>(f / t.cols) / t.rows;
+			float u1 = u0 + 1.0f / t.cols, v1 = v0 + 1.0f / t.rows;
+			float aspect = cw / ch;
 			// wide titles fill ~60% of the width, square ones ~55% of the height
 			float dh = aspect > 1.5f ? std::min(a_w * 0.62f / aspect, a_h * 0.4f) : a_h * 0.55f;
 			dh *= a_size * (1.0f + 0.5f * (1.0f - a_alpha) * (1.0f - a_alpha));
@@ -81,7 +97,7 @@ namespace KCD::UI
 			float cx = a_w * 0.5f, cy = a_h * 0.55f;
 			auto  dl = ImGuiMCP::GetForegroundDrawList();
 			ImGuiMCP::ImDrawListManager::AddImage(dl, t.id, ImGuiMCP::ImVec2{ cx - dw * 0.5f, cy - dh * 0.5f }, ImGuiMCP::ImVec2{ cx + dw * 0.5f, cy + dh * 0.5f },
-				ImGuiMCP::ImVec2{ 0, 0 }, ImGuiMCP::ImVec2{ 1, 1 }, IM_COL32(255, 255, 255, static_cast<int>(255 * a_alpha)));
+				ImGuiMCP::ImVec2{ u0, v0 }, ImGuiMCP::ImVec2{ u1, v1 }, IM_COL32(255, 255, 255, static_cast<int>(255 * a_alpha)));
 			return true;
 		}
 
@@ -107,6 +123,7 @@ namespace KCD::UI
 				M::AddRectFilledMultiColor(dl, ImGuiMCP::ImVec2{ 0, h - by }, ImGuiMCP::ImVec2{ w, h }, none, none, edge, edge);
 			}
 			auto [text, rgb, alpha] = d.CurrentTitle();
+			g_titleTime = (text && alpha > 0.0f) ? g_titleTime + std::clamp(io->DeltaTime, 0.0f, 0.1f) : 0.0f;
 			auto& st = Settings::Get();
 			if (text && *text && alpha > 0.0f && st.titleStyle == 0) {
 				return;
@@ -148,6 +165,7 @@ namespace KCD::UI
 			bool  changed = false;
 
 			changed |= ImGuiMCP::Checkbox("Enabled", &s.enabled);
+			changed |= ImGuiMCP::Checkbox("Hide the HUD and other on-screen menus during the killmove", &s.hideUI);
 
 			// preset picker
 			std::vector<std::string> names{ "Random" };

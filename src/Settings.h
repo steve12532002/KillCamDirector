@@ -56,6 +56,7 @@ namespace KCD
 		bool        enabled{ true };
 		std::string preset{ "Random" };  // preset name or "Random"
 		bool        notifications{ true };
+		bool        hideUI{ true };  // hide the HUD and other on-screen menus while the killmove camera runs
 		bool        forceThirdPerson{ true };
 		float       maxPartnerDistance{ 600.0f };
 		float       smoothing{ 0.10f };   // seconds, camera follow smoothing

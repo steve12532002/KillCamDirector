@@ -1,6 +1,8 @@
 #include "PCH.h"
 #include "Director.h"
 
+#include <set>
+
 #include <MinHook.h>
 
 namespace KCD
@@ -284,6 +286,8 @@ namespace KCD
 			return;
 		}
 
+		HideUI(_active && s.hideUI);
+
 		bool want = s.enabled && WantsCamera(player);
 		if (want) {
 			_offTimer = 0;
@@ -336,6 +340,41 @@ namespace KCD
 			_darken = d < 0.01f ? 0.0f : d + (0.0f - d) * Damp(dt, 0.2f);
 		}
 		UpdateSlowMotion(dt);
+	}
+
+	// Every on-screen menu that does not pause the game (HUD, compass, widgets, combat-rank and similar mods'
+	// overlays made in Flash) is made invisible while the camera films - checked every frame, so one that shows
+	// itself again is hidden again - and exactly those are shown again afterwards.
+	void Director::HideUI(bool a_hide)
+	{
+		auto ui = RE::UI::GetSingleton();
+		if (!ui) {
+			return;
+		}
+		if (!a_hide) {
+			for (auto& name : _hiddenMenus) {
+				auto it = ui->menuMap.find(RE::BSFixedString(name));
+				if (it != ui->menuMap.end() && it->second.menu && it->second.menu->uiMovie) {
+					it->second.menu->uiMovie->SetVisible(true);
+				}
+			}
+			_hiddenMenus.clear();
+			return;
+		}
+		static const std::set<std::string_view> keep{ "Console", "Cursor Menu", "Loading Menu", "Fader Menu", "Main Menu",
+			"Mist Menu", "Console Native UI Menu" };
+		for (auto& [name, entry] : ui->menuMap) {
+			auto& menu = entry.menu;
+			if (!menu || !menu->uiMovie || menu->PausesGame() || keep.contains(name.c_str())) {
+				continue;
+			}
+			if (menu->uiMovie->GetVisible()) {
+				menu->uiMovie->SetVisible(false);
+				if (std::find(_hiddenMenus.begin(), _hiddenMenus.end(), name.c_str()) == _hiddenMenus.end()) {
+					_hiddenMenus.emplace_back(name.c_str());
+				}
+			}
+		}
 	}
 
 	void Director::Start(RE::PlayerCharacter* a_player, RE::PlayerCamera* a_camera)
@@ -434,6 +473,7 @@ namespace KCD
 			a_camera->GetRuntimeData2().worldFOV = _savedFOV;
 		}
 		_active = false;
+		HideUI(false);
 		_holding = false;
 		_titleAlpha = 0.0f;
 		_titlePreset = nullptr;

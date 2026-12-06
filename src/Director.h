@@ -49,6 +49,8 @@ namespace KCD
 		RE::Actor* FindPartner(RE::PlayerCharacter* a_player) const;
 		bool       WantsCamera(RE::PlayerCharacter* a_player) const;
 		void SetTimeMultiplier(float a_mult);
+		void HideUI(bool a_hide);
+		std::vector<std::string> _hiddenMenus;  // menus Zan hid, to show again
 
 		bool          _active{ false };
 		const Preset* _preset{ nullptr };
