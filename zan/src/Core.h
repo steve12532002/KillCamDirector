@@ -103,6 +103,7 @@ namespace Zan
 			float                  endTimer{ 0.0f };
 			std::set<Killmove*>    refused;  // animations refused for their whole turn
 			std::size_t            placed{ SIZE_MAX };  // the order index the enemy was put in place for
+			int                    settle{ 0 };         // frames still to wait after placing it
 			RE::NiPoint3           playerFrom;          // where the player stood before the pair
 		};
 

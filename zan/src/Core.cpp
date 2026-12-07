@@ -585,6 +585,7 @@ namespace Zan
 			a_victim->SetPosition(spot, true);
 		}
 		a_victim->SetHeading(h + o.turn);
+		a_victim->Update3DPosition(true);  // body and animation graph follow now, not a frame later
 	}
 
 	void Core::Learn(RE::PlayerCharacter* a_player, RE::Actor* a_victim, const Killmove* a_km)
@@ -892,9 +893,17 @@ namespace Zan
 		}
 		auto km = _play.order[_play.index];
 
+		// The enemy is put in place first and the request waits two frames for that to take hold: asked in the
+		// same frame, the pair still saw the enemy where it was (the player got dragged there, stretching cloth
+		// and hair) and facing the old way (a front killmove started behind it played walking backwards).
 		if (_play.placed != _play.index) {
 			Place(a_player, a_victim, _play.order[_play.index]);
 			_play.placed = _play.index;
+			_play.settle = Settings::Get().pullIn ? 2 : 0;
+		}
+		if (_play.settle > 0) {
+			--_play.settle;
+			return false;
 		}
 
 		// both sides free: no attack, stagger or block running into the pair
@@ -913,9 +922,11 @@ namespace Zan
 		}
 		// The player is NOT turned: an instant turn (and the jump into place) whipped cloth/hair physics and
 		// motion blur across the screen. The enemy faces the player instead and the pair places it in front.
-		auto pp = a_player->GetPosition();
-		auto vp = a_victim->GetPosition();
-		a_victim->SetHeading(std::atan2(pp.x - vp.x, pp.y - vp.y));
+		if (!Settings::Get().pullIn) {  // otherwise Place() turned it the way the animation wants
+			auto pp = a_player->GetPosition();
+			auto vp = a_victim->GetPosition();
+			a_victim->SetHeading(std::atan2(pp.x - vp.x, pp.y - vp.y));
+		}
 
 		// for this one call the idle and its parents carry no conditions (their random gates would refuse it;
 		// what the animation is for was checked by Order)
