@@ -545,6 +545,19 @@ namespace Zan
 	// The pair puts both actors where the animation wants them, in one frame. When that moved the player, cloth and
 	// hair physics stretched across the distance. So the enemy is put there first: where the pair placed it the
 	// last time this animation played (learned, kept in Zan_Offsets.ini), or a guess from its size the first time.
+	// A killmove done from behind the enemy: as the pair placed it (the enemy facing the same way as the player),
+	// or by its name before it has played once
+	bool Core::IsBack(const Killmove& a_km) const
+	{
+		if (auto it = _offsets.find(Lower(a_km.event)); it != _offsets.end()) {
+			float t = std::remainder(it->second.turn, 2.0f * RE::NI_PI);
+			return std::abs(t) < 1.2f;
+		}
+		auto n = Lower(a_km.event + " " + a_km.editorID);
+		return a_km.sneak || n.find("back") != std::string::npos || n.find("behind") != std::string::npos ||
+		       n.find("bck") != std::string::npos || n.ends_with("_b");
+	}
+
 	bool Core::Place(RE::PlayerCharacter* a_player, RE::Actor* a_victim, const Killmove* a_km)
 	{
 		if (!Settings::Get().pullIn || !a_km) {
@@ -552,12 +565,10 @@ namespace Zan
 		}
 		Offset o;
 		if (auto it = _offsets.find(Lower(a_km->event)); it != _offsets.end()) {
-			o = it->second;
-			// both actors on one spot (Low-blow's grabs...): putting the enemy inside the player only made the two
-			// shove each other - the pair places these itself
-			if (std::hypot(o.forward, o.side) < 30.0f) {
-				return false;
-			}
+			o = it->second;  // both on one spot for Low-blow's: the enemy goes where the player stands
+		} else if (a_km->runtime) {
+			o.forward = 0.0f;  // Kaputt-made (Low-blow...): both actors share one spot
+			o.turn = IsBack(*a_km) ? 0.0f : RE::NI_PI;
 		} else {
 			float radius = 0.0f;
 			if (!IsHumanoid(a_victim)) {
@@ -791,7 +802,12 @@ namespace Zan
 		}
 		bool chosen = custom != nullptr || !a_only.empty();
 
+		// Which side of the enemy the player is on: a killmove for the other side teleported the player round it
+		// (facing it and a from-behind animation came up, the player jumped behind it). Those for the other side
+		// are only used when none for this side fits.
+		const bool behind = std::abs(a_victim->GetHeadingAngle(a_player->GetPosition(), false)) > 110.0f;
 		std::map<std::string, std::vector<Killmove*>> bySource[kSourceCount];
+		std::map<std::string, std::vector<Killmove*>> otherSide[kSourceCount];
 		for (auto& km : _all) {
 			if (!a_only.empty() && km.event != a_only) {
 				continue;
@@ -816,7 +832,16 @@ namespace Zan
 			} else if (!Fits(km.idle, a_player, a_victim, chosen)) {
 				continue;
 			}
+			if (!chosen && IsBack(km) != behind) {
+				otherSide[km.source][km.event].push_back(&km);
+				continue;
+			}
 			bySource[km.source][km.event].push_back(&km);
+		}
+		if (std::all_of(std::begin(bySource), std::end(bySource), [](auto& m) { return m.empty(); })) {
+			for (int i = 0; i < kSourceCount; ++i) {
+				bySource[i] = std::move(otherSide[i]);
+			}
 		}
 
 		const int              weights[kSourceCount] = { s.weightVanilla, s.weightLowBlow, s.weightThicc };
@@ -886,17 +911,11 @@ namespace Zan
 		}
 		auto km = _play.order[_play.index];
 
-		// The enemy is put in place first and the request waits two frames for that to take hold: asked in the
-		// same frame, the pair still saw the enemy where it was (the player got dragged there, stretching cloth
-		// and hair) and facing the old way (a front killmove started behind it played walking backwards).
+		// The enemy is put where the pair wants it (moved and turned at once, Update3DPosition) and the pair is
+		// asked for in the same frame - waiting let the enemy's AI move it off again.
 		if (_play.placed != _play.index) {
-			bool moved = Place(a_player, a_victim, _play.order[_play.index]);
+			Place(a_player, a_victim, _play.order[_play.index]);
 			_play.placed = _play.index;
-			_play.settle = moved ? 2 : 0;
-		}
-		if (_play.settle > 0) {
-			--_play.settle;
-			return false;
 		}
 
 		// both sides free: no attack, stagger or block running into the pair
