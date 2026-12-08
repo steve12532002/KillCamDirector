@@ -1056,15 +1056,19 @@ namespace Zan
 				avo->DamageActorValue(RE::ActorValue::kHealth, avo->GetActorValue(RE::ActorValue::kHealth) - 1.0f);
 			}
 		}
-		if (pIn || vIn || !_play.victimIn) {
+		// Over when both are out of it. A dead enemy's graph can stay "synced" for good (it no longer updates):
+		// then the player alone decides - that stuck enemy kept Zan busy and the key did nothing any more.
+		bool vCounts = vIn && victim && !victim->IsDead();
+		bool timeout = _play.timer > 40.0f;
+		if (!timeout && (pIn || vCounts || !_play.victimIn)) {
 			_play.endTimer = 0.0f;
 			return;
 		}
 		_play.endTimer += a_dt;
-		if (_play.endTimer < 0.1f) {
+		if (!timeout && _play.endTimer < 0.1f) {
 			return;
 		}
-		logger::info("    pair over after {:.1f}s", _play.timer);
+		logger::info("    pair over after {:.1f}s{}", _play.timer, timeout ? " (timed out)" : (vIn ? " (the dead enemy still showed as in it)" : ""));
 		_finish = _play.victim;
 		_finishTimer = 0.0f;
 		_play = Play{};
@@ -1150,7 +1154,12 @@ namespace Zan
 	{
 		auto& s = Settings::Get();
 		auto  player = RE::PlayerCharacter::GetSingleton();
-		if (!s.enabled || !player || _play.active || InPair(player)) {
+		if (!s.enabled || !player) {
+			return;
+		}
+		if (_play.active || InPair(player)) {
+			logger::info("Execute: busy ({})", _play.active ? std::format("a killmove for {:.1f}s", _play.trying ? _play.tryTime : _play.timer)
+			                                                       : std::string("you are in a paired animation"));
 			return;
 		}
 		CheckEvents(player);
