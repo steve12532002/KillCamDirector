@@ -119,7 +119,7 @@ namespace Zan
 		bool                   TryStart(RE::PlayerCharacter* a_player, RE::Actor* a_victim);
 		void                   CheckEvents(RE::PlayerCharacter* a_player);
 		bool                   HasKillmove(RE::PlayerCharacter* a_player, RE::Actor* a_victim);
-		void                   Place(RE::PlayerCharacter* a_player, RE::Actor* a_victim, const Killmove* a_km);
+		bool                   Place(RE::PlayerCharacter* a_player, RE::Actor* a_victim, const Killmove* a_km);
 		void                   Learn(RE::PlayerCharacter* a_player, RE::Actor* a_victim, const Killmove* a_km);
 		void                   LoadOffsets();
 		void                   SaveOffsets() const;

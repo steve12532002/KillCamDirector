@@ -173,20 +173,7 @@ namespace Zan
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		// HDT-SMP's console command: its cloth and hair start again from the pose they have now
-	void ResetPhysics()
-	{
-		auto factory = RE::IFormFactory::GetConcreteFormFactoryByType<RE::Script>();
-		auto script = factory ? factory->Create() : nullptr;
-		if (!script) {
-			return;
-		}
-		script->SetCommand("smp reset");
-		script->CompileAndRun(nullptr);
-		delete script;
-	}
-
-	bool InstallRoomBypass()
+		bool InstallRoomBypass()
 		{
 			if (!REL::Module::IsAE() || REL::Module::get().version() != REL::Version(1, 6, 1170, 0)) {
 				return false;
@@ -558,14 +545,19 @@ namespace Zan
 	// The pair puts both actors where the animation wants them, in one frame. When that moved the player, cloth and
 	// hair physics stretched across the distance. So the enemy is put there first: where the pair placed it the
 	// last time this animation played (learned, kept in Zan_Offsets.ini), or a guess from its size the first time.
-	void Core::Place(RE::PlayerCharacter* a_player, RE::Actor* a_victim, const Killmove* a_km)
+	bool Core::Place(RE::PlayerCharacter* a_player, RE::Actor* a_victim, const Killmove* a_km)
 	{
 		if (!Settings::Get().pullIn || !a_km) {
-			return;
+			return false;
 		}
 		Offset o;
 		if (auto it = _offsets.find(Lower(a_km->event)); it != _offsets.end()) {
 			o = it->second;
+			// both actors on one spot (Low-blow's grabs...): putting the enemy inside the player only made the two
+			// shove each other - the pair places these itself
+			if (std::hypot(o.forward, o.side) < 30.0f) {
+				return false;
+			}
 		} else {
 			float radius = 0.0f;
 			if (!IsHumanoid(a_victim)) {
@@ -586,6 +578,7 @@ namespace Zan
 		}
 		a_victim->SetHeading(h + o.turn);
 		a_victim->Update3DPosition(true);  // body and animation graph follow now, not a frame later
+		return true;
 	}
 
 	void Core::Learn(RE::PlayerCharacter* a_player, RE::Actor* a_victim, const Killmove* a_km)
@@ -897,9 +890,9 @@ namespace Zan
 		// same frame, the pair still saw the enemy where it was (the player got dragged there, stretching cloth
 		// and hair) and facing the old way (a front killmove started behind it played walking backwards).
 		if (_play.placed != _play.index) {
-			Place(a_player, a_victim, _play.order[_play.index]);
+			bool moved = Place(a_player, a_victim, _play.order[_play.index]);
 			_play.placed = _play.index;
-			_play.settle = Settings::Get().pullIn ? 2 : 0;
+			_play.settle = moved ? 2 : 0;
 		}
 		if (_play.settle > 0) {
 			--_play.settle;
@@ -1003,9 +996,6 @@ namespace Zan
 		if (pIn && !_play.playerIn) {
 			_play.playerIn = true;
 			logger::info("    you in the pair after {:.2f}s", _play.timer);
-			if (Settings::Get().physicsReset) {
-				ResetPhysics();
-			}
 		}
 		if (vIn && !_play.victimIn) {
 			_play.victimIn = true;

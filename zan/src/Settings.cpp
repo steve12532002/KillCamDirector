@@ -30,7 +30,6 @@ namespace Zan
 			s.cone = F(ini, "General", "fCone", s.cone);
 			s.creatures = ini.GetBoolValue("General", "bCreatures", s.creatures);
 			s.pullIn = ini.GetBoolValue("General", "bPullIn", s.pullIn);
-			s.physicsReset = ini.GetBoolValue("General", "bPhysicsReset", s.physicsReset);
 			s.weightVanilla = static_cast<int>(ini.GetLongValue("Random", "iVanilla", s.weightVanilla));
 			s.weightLowBlow = static_cast<int>(ini.GetLongValue("Random", "iLowBlow", s.weightLowBlow));
 			s.weightThicc = static_cast<int>(ini.GetLongValue("Random", "iThicc", s.weightThicc));
@@ -89,7 +88,6 @@ namespace Zan
 		ini.SetDoubleValue("General", "fCone", cone);
 		ini.SetBoolValue("General", "bCreatures", creatures);
 		ini.SetBoolValue("General", "bPullIn", pullIn);
-		ini.SetBoolValue("General", "bPhysicsReset", physicsReset);
 		ini.SetLongValue("Random", "iVanilla", weightVanilla);
 		ini.SetLongValue("Random", "iLowBlow", weightLowBlow);
 		ini.SetLongValue("Random", "iThicc", weightThicc);

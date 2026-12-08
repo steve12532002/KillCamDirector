@@ -17,7 +17,6 @@ namespace Zan
 		float         cone{ 70.0f };
 		bool          creatures{ true };  // creatures can be executed too (with creature killmoves only)
 		bool          pullIn{ true };     // place the enemy in front of the player before the pair (the player is not dragged)
-		bool          physicsReset{ true };  // reset cloth/hair physics (HDT-SMP) once the pair has started
 
 		// how often each source is chosen (relative); 0 = never
 		int weightVanilla{ 1 };
