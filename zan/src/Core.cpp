@@ -913,10 +913,9 @@ namespace Zan
 
 		// The enemy is put where the pair wants it (moved and turned at once, Update3DPosition) and the pair is
 		// asked for in the same frame - waiting let the enemy's AI move it off again.
-		if (_play.placed != _play.index) {
-			Place(a_player, a_victim, _play.order[_play.index]);
-			_play.placed = _play.index;
-		}
+		// every try, not once: while the game refuses, the enemy's AI walks it off its spot again
+		Place(a_player, a_victim, _play.order[_play.index]);
+		_play.placed = _play.index;
 
 		// both sides free: no attack, stagger or block running into the pair
 		static const RE::BSFixedString kAttackStop("attackStop");
