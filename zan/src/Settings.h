@@ -16,6 +16,7 @@ namespace Zan
 		float         range{ 260.0f };
 		float         cone{ 70.0f };
 		bool          creatures{ true };  // creatures can be executed too (with creature killmoves only)
+		bool          sneakExecute{ true };  // sneaking and unseen: any health, sneak killmoves only
 		bool          pullIn{ true };     // place the enemy in front of the player before the pair (the player is not dragged)
 
 		// how often each source is chosen (relative); 0 = never

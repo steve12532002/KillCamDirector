@@ -222,6 +222,7 @@ namespace Zan::UI
 			changed |= ImGuiMCP::SliderFloat("Range", &s.range, 120.0f, 500.0f, "%.0f units");
 			changed |= ImGuiMCP::SliderFloat("Aim cone", &s.cone, 20.0f, 180.0f, "%.0f deg");
 			changed |= ImGuiMCP::Checkbox("Creatures too (creature killmoves only)", &s.creatures);
+			changed |= ImGuiMCP::Checkbox("Sneaking and unseen: execute at any health (sneak killmoves only)", &s.sneakExecute);
 			changed |= ImGuiMCP::Checkbox("Bring the enemy to you (you are not dragged into place)", &s.pullIn);
 			if (ImGuiMCP::Button("Test: random killmove on the nearest enemy (any health)")) {
 				core.Test();

@@ -501,6 +501,24 @@ namespace Zan
 
 	// ---------------------------------------------------------------- marks
 
+	// The player is sneaking and this enemy has not noticed them
+	bool Unseen(RE::PlayerCharacter* a_player, RE::Actor* a_actor)
+	{
+		return a_player->IsSneaking() && a_actor->RequestDetectionLevel(a_player) <= 0;
+	}
+
+	float HealthRatio(RE::Actor* a_actor)
+	{
+		auto avo = a_actor->AsActorValueOwner();
+		if (!avo) {
+			return 1.0f;
+		}
+		float cur = avo->GetActorValue(RE::ActorValue::kHealth);
+		float max = avo->GetPermanentActorValue(RE::ActorValue::kHealth) +
+		            a_actor->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kTemporary, RE::ActorValue::kHealth);
+		return max > 0.0f ? cur / max : 1.0f;
+	}
+
 	bool Core::IsExecutable(RE::PlayerCharacter* a_player, RE::Actor* a_actor) const
 	{
 		auto& s = Settings::Get();
@@ -521,7 +539,8 @@ namespace Zan
 		if (max <= 0.0f) {
 			return false;
 		}
-		return cur / max <= s.healthThreshold && a_actor->GetPosition().GetDistance(a_player->GetPosition()) < 3000.0f;
+		bool low = cur / max <= s.healthThreshold;
+		return (low || (s.sneakExecute && Unseen(a_player, a_actor))) && a_actor->GetPosition().GetDistance(a_player->GetPosition()) < 3000.0f;
 	}
 
 	void Core::UpdateMarks(RE::PlayerCharacter* a_player)
@@ -529,7 +548,7 @@ namespace Zan
 		if (auto pl = RE::ProcessLists::GetSingleton()) {
 			pl->ForEachHighActor([&](RE::Actor* a) {
 				if (IsExecutable(a_player, a) && HasKillmove(a_player, a)) {
-					_marked[a->GetFormID()] = Mark{ a->GetHandle(), _clock };
+					_marked[a->GetFormID()] = Mark{ a->GetHandle(), _clock, HealthRatio(a) > Settings::Get().healthThreshold };
 				}
 				return RE::BSContainer::ForEachResult::kContinue;
 			});
@@ -537,7 +556,8 @@ namespace Zan
 		// a marked enemy that heals (potion, regeneration) stays executable for 5 s
 		for (auto it = _marked.begin(); it != _marked.end();) {
 			auto a = it->second.handle.get();
-			bool keep = a && !a->IsDead() && !InPair(a.get()) && _clock - it->second.last < 5.0f;
+			// an enemy marked only for being unaware: unmarked as soon as it notices the player
+			bool keep = a && !a->IsDead() && !InPair(a.get()) && _clock - it->second.last < (it->second.stealth ? 0.25f : 5.0f);
 			it = keep ? std::next(it) : _marked.erase(it);
 		}
 	}
@@ -654,7 +674,8 @@ namespace Zan
 		auto race = a_victim->GetRace();
 		auto obj = a_player->GetEquippedObject(false);
 		std::uint64_t key = (static_cast<std::uint64_t>(race ? race->GetFormID() : 0) << 32) ^
-		                    (static_cast<std::uint64_t>(obj ? obj->GetFormID() : 0) << 1) ^ (a_player->IsSneaking() ? 1u : 0u);
+		                    (static_cast<std::uint64_t>(obj ? obj->GetFormID() : 0) << 2) ^ (a_player->IsSneaking() ? 1u : 0u) ^
+		                    (Unseen(a_player, a_victim) ? 2u : 0u);
 		if (auto it = _hasKillmove.find(key); it != _hasKillmove.end()) {
 			return it->second;
 		}
@@ -801,6 +822,9 @@ namespace Zan
 			}
 		}
 		bool chosen = custom != nullptr || !a_only.empty();
+		// sneaking up unseen: sneak killmoves only (the normal ones too only if the enemy is down to the threshold
+		// and no sneak killmove fits)
+		const bool stealth = s.sneakExecute && !_ignoreStealth && a_only.empty() && Unseen(a_player, a_victim);
 
 		// Which side of the enemy the player is on: a killmove for the other side teleported the player round it
 		// (facing it and a from-behind animation came up, the player jumped behind it). Those for the other side
@@ -819,6 +843,9 @@ namespace Zan
 				continue;  // human killmoves for humans, creature killmoves for creatures
 			}
 			if (km.sneak && !sneaking) {
+				continue;
+			}
+			if (stealth && !km.sneak) {
 				continue;
 			}
 			if (custom && !custom->contains(km.event)) {
@@ -842,6 +869,19 @@ namespace Zan
 			for (int i = 0; i < kSourceCount; ++i) {
 				bySource[i] = std::move(otherSide[i]);
 			}
+		}
+
+		if (stealth && std::all_of(std::begin(bySource), std::end(bySource), [](auto& m) { return m.empty(); })) {
+			if (HealthRatio(a_victim) > s.healthThreshold) {
+				return {};
+			}
+			_ignoreStealth = true;
+			auto plain = Order(a_player, a_victim, a_only);
+			_ignoreStealth = false;
+			return plain;
+		}
+		if (stealth && !_quiet) {
+			logger::info("  unseen: sneak killmoves only");
 		}
 
 		const int              weights[kSourceCount] = { s.weightVanilla, s.weightLowBlow, s.weightThicc };

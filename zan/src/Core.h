@@ -84,6 +84,7 @@ namespace Zan
 		{
 			RE::ActorHandle handle;
 			float           last{ 0.0f };  // clock when it was last below the threshold
+			bool            stealth{ false };  // marked only because the player is sneaking unseen
 		};
 
 		// a direct play in progress
@@ -140,6 +141,7 @@ namespace Zan
 		std::unordered_set<std::string>       _blocked;
 		bool                                  _eventsChecked{ false };
 		bool                                  _quiet{ false };
+		bool                                  _ignoreStealth{ false };  // Order(): the normal killmoves after all
 		struct Offset
 		{
 			float forward{ 0.0f };  // the enemy's place in front of the player, in the player's frame
