@@ -6,6 +6,8 @@
 #include <MinHook.h>
 #include <nlohmann/json.hpp>
 
+#include "TDM_API.h"
+
 #ifdef GetObject
 #	undef GetObject  // windows.h (UNICODE) renames it to GetObjectW
 #endif
@@ -927,6 +929,41 @@ namespace Zan
 
 	// ---------------------------------------------------------------- playing
 
+	// True Directional Movement's target lock: released for the execution (its camera and turning fought the pair),
+	// and kept off until the execution is over
+	namespace
+	{
+		TDM_API::IVTDM5* g_tdm = nullptr;
+		bool             g_tdmAsked = false;
+		bool             g_tdmHeld = false;
+
+		TDM_API::IVTDM5* TDM()
+		{
+			if (!g_tdmAsked) {
+				g_tdmAsked = true;
+				g_tdm = static_cast<TDM_API::IVTDM5*>(TDM_API::RequestPluginAPI(TDM_API::InterfaceVersion::V5));
+				logger::info("True Directional Movement: {}", g_tdm ? "found (its target lock is released for executions)" : "not installed");
+			}
+			return g_tdm;
+		}
+	}
+
+	void Core::HoldTargetLock(bool a_hold)
+	{
+		auto tdm = TDM();
+		if (!tdm) {
+			return;
+		}
+		if (a_hold && !g_tdmHeld && tdm->GetTargetLockState()) {
+			auto r = tdm->RequestDisableTargetLock(SKSE::GetPluginHandle());
+			g_tdmHeld = r == TDM_API::APIResult::OK || r == TDM_API::APIResult::AlreadyGiven;
+			logger::info("  target lock released{}", g_tdmHeld ? "" : std::format(" - refused by TDM ({})", static_cast<int>(r)));
+		} else if (!a_hold && g_tdmHeld) {
+			tdm->ReleaseDisableTargetLock(SKSE::GetPluginHandle());
+			g_tdmHeld = false;
+		}
+	}
+
 	void Core::Start(RE::PlayerCharacter* a_player, RE::Actor* a_victim, const std::string& a_only)
 	{
 		auto order = Order(a_player, a_victim, a_only);
@@ -935,6 +972,7 @@ namespace Zan
 			Notify("\xE6\xB2\x92\xE6\x9C\x89\xE5\x8F\xAF\xE7\x94\xA8\xE7\x9A\x84\xE8\x99\x95\xE6\xB1\xBA\xE5\x8B\x95\xE4\xBD\x9C");  // 沒有可用的處決動作
 			return;
 		}
+		HoldTargetLock(true);
 		_play = Play{};
 		_play.active = true;
 		_play.victim = a_victim->GetHandle();
@@ -1249,6 +1287,9 @@ namespace Zan
 		}
 		if (_play.active) {
 			PlayTick(a_player, a_dt);
+		}
+		if (!_play.active) {
+			HoldTargetLock(false);
 		}
 		if (_finish) {
 			FinishTick(a_player, a_dt);

@@ -122,6 +122,7 @@ namespace Zan
 		bool                   HasKillmove(RE::PlayerCharacter* a_player, RE::Actor* a_victim);
 		bool                   Place(RE::PlayerCharacter* a_player, RE::Actor* a_victim, const Killmove* a_km);
 		bool                   IsBack(const Killmove& a_km) const;
+		void                   HoldTargetLock(bool a_hold);
 		void                   Learn(RE::PlayerCharacter* a_player, RE::Actor* a_victim, const Killmove* a_km);
 		void                   LoadOffsets();
 		void                   SaveOffsets() const;
