@@ -91,10 +91,11 @@ namespace KCD::UI
 			float u1 = u0 + 1.0f / t.cols, v1 = v0 + 1.0f / t.rows;
 			float aspect = cw / ch;
 			// wide titles fill ~60% of the width, square ones ~55% of the height
-			float dh = aspect > 1.5f ? std::min(a_w * 0.62f / aspect, a_h * 0.4f) : a_h * 0.55f;
+			float dh = aspect > 1.5f ? std::min(a_w * 0.62f / aspect, a_h * 0.36f) : a_h * 0.42f;
 			dh *= a_size * (1.0f + 0.5f * (1.0f - a_alpha) * (1.0f - a_alpha));
 			float dw = dh * aspect;
-			float cx = a_w * 0.5f, cy = a_h * 0.55f;
+			// in the lower part of the screen: the last shot is a close-up of the player's face
+			float cx = a_w * 0.5f, cy = a_h * 0.94f - dh * 0.5f / (1.0f + 0.5f * (1.0f - a_alpha) * (1.0f - a_alpha));
 			auto  dl = ImGuiMCP::GetForegroundDrawList();
 			ImGuiMCP::ImDrawListManager::AddImage(dl, t.id, ImGuiMCP::ImVec2{ cx - dw * 0.5f, cy - dh * 0.5f }, ImGuiMCP::ImVec2{ cx + dw * 0.5f, cy + dh * 0.5f },
 				ImGuiMCP::ImVec2{ u0, v0 }, ImGuiMCP::ImVec2{ u1, v1 }, IM_COL32(255, 255, 255, static_cast<int>(255 * a_alpha)));
@@ -143,7 +144,7 @@ namespace KCD::UI
 				size *= scale;
 				ts.x *= scale;
 				ts.y *= scale;
-				float x = (w - ts.x) * 0.5f, y = h * 0.62f - ts.y * 0.5f;
+				float x = (w - ts.x) * 0.5f, y = h * 0.80f - ts.y * 0.5f;
 				int   r = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, b = rgb & 0xFF;
 				int   a = static_cast<int>(255 * alpha);
 				namespace M = ImGuiMCP::ImDrawListManager;
