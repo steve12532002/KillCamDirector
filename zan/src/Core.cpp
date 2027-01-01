@@ -1099,6 +1099,15 @@ namespace Zan
 			if (victim && _play.km) {
 				Learn(a_player, victim.get(), _play.km);
 			}
+			// Flesh and Steel: a limb or the head comes off once the victim is dead (not for a killmove that
+			// takes the head itself)
+			auto& st = Settings::Get();
+			std::uniform_real_distribution<float> roll(0.0f, 1.0f);
+			bool decapAnim = _play.km && Lower(_play.km->event + _play.km->editorID).find("decap") != std::string::npos;
+			if (victim && st.dismember && !decapAnim && GetModuleHandleW(L"Dismemberment.dll") && roll(_rng) < st.dismemberChance) {
+				int limb = roll(_rng) < st.decapShare ? 5 : std::uniform_int_distribution<int>(1, 4)(_rng);
+				_cut = Cut{ victim->GetHandle(), limb };
+			}
 			if (auto km = _play.km) {
 				km->started++;
 				_recent.push_back(km->event);
@@ -1154,6 +1163,65 @@ namespace Zan
 
 	// The killmove is over: the enemy has to end up really dead. A creature killmove can leave it alive, or
 	// stuck "dying" on its feet (a giant stood there, no longer hostile): killed, then forced dead.
+	namespace
+	{
+		std::atomic<int> g_cutAnswer{ 0 };  // 0 waiting, 1 taken, 2 refused
+
+		class CutAnswer : public RE::BSScript::IStackCallbackFunctor
+		{
+		public:
+			void operator()(RE::BSScript::Variable a_result) override { g_cutAnswer = a_result.IsBool() && a_result.GetBool() ? 1 : 2; }
+			void SetObject(const RE::BSTSmartPointer<RE::BSScript::Object>&) override {}
+		};
+	}
+
+	// Asks Flesh and Steel (its Papyrus functions FleshAndSteel.Decapitate / SeverLimb) to cut, once the victim is
+	// dead; asked again a few times if it is not ready for it yet
+	void Core::CutTick(float a_dt)
+	{
+		if (!_cut) {
+			return;
+		}
+		auto& c = *_cut;
+		c.age += a_dt;
+		c.wait -= a_dt;
+		auto victim = c.victim.get();
+		if (!victim || c.age > 20.0f) {
+			_cut.reset();
+			return;
+		}
+		if (c.tries > 0 && g_cutAnswer == 1) {
+			logger::info("    Flesh and Steel cut {}", c.limb == 5 ? "the head" : std::format("limb {}", c.limb));
+			_cut.reset();
+			return;
+		}
+		if (!victim->IsDead() || c.wait > 0.0f) {
+			return;
+		}
+		if (c.tries >= 5) {
+			logger::info("    Flesh and Steel did not cut (limb {})", c.limb);
+			_cut.reset();
+			return;
+		}
+		auto vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+		if (!vm) {
+			_cut.reset();
+			return;
+		}
+		++c.tries;
+		c.wait = 0.6f;
+		g_cutAnswer = 0;
+		RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback(new CutAnswer());
+		RE::Actor* a = victim.get();
+		std::uniform_real_distribution<float> where(0.35f, 0.65f);
+		bool sent = c.limb == 5 ? vm->DispatchStaticCall("FleshAndSteel", "Decapitate", RE::MakeFunctionArguments(std::move(a)), callback) :
+		                          vm->DispatchStaticCall("FleshAndSteel", "SeverLimb", RE::MakeFunctionArguments(std::move(a), int(c.limb), where(_rng)), callback);
+		if (!sent) {
+			logger::info("    Flesh and Steel's Papyrus functions are not there");
+			_cut.reset();
+		}
+	}
+
 	void Core::FinishTick(RE::PlayerCharacter* a_player, float a_dt)
 	{
 		auto victim = _finish.get();
@@ -1291,6 +1359,7 @@ namespace Zan
 		if (!_play.active) {
 			HoldTargetLock(false);
 		}
+		CutTick(a_dt);
 		if (_finish) {
 			FinishTick(a_player, a_dt);
 		}
@@ -1300,6 +1369,7 @@ namespace Zan
 	{
 		_play = Play{};
 		_finish.reset();
+		_cut.reset();
 		_hasKillmove.clear();
 		_marked.clear();
 	}

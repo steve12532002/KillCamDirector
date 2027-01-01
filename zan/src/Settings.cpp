@@ -30,6 +30,9 @@ namespace Zan
 			s.cone = F(ini, "General", "fCone", s.cone);
 			s.creatures = ini.GetBoolValue("General", "bCreatures", s.creatures);
 			s.sneakExecute = ini.GetBoolValue("General", "bSneakExecute", s.sneakExecute);
+			s.dismember = ini.GetBoolValue("Dismember", "bEnabled", s.dismember);
+			s.dismemberChance = static_cast<float>(ini.GetDoubleValue("Dismember", "fChance", s.dismemberChance));
+			s.decapShare = static_cast<float>(ini.GetDoubleValue("Dismember", "fHead", s.decapShare));
 			s.pullIn = ini.GetBoolValue("General", "bPullIn", s.pullIn);
 			s.weightVanilla = static_cast<int>(ini.GetLongValue("Random", "iVanilla", s.weightVanilla));
 			s.weightLowBlow = static_cast<int>(ini.GetLongValue("Random", "iLowBlow", s.weightLowBlow));
@@ -89,6 +92,9 @@ namespace Zan
 		ini.SetDoubleValue("General", "fCone", cone);
 		ini.SetBoolValue("General", "bCreatures", creatures);
 		ini.SetBoolValue("General", "bSneakExecute", sneakExecute);
+		ini.SetBoolValue("Dismember", "bEnabled", dismember);
+		ini.SetDoubleValue("Dismember", "fChance", dismemberChance);
+		ini.SetDoubleValue("Dismember", "fHead", decapShare);
 		ini.SetBoolValue("General", "bPullIn", pullIn);
 		ini.SetLongValue("Random", "iVanilla", weightVanilla);
 		ini.SetLongValue("Random", "iLowBlow", weightLowBlow);

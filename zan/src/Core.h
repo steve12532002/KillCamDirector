@@ -123,6 +123,7 @@ namespace Zan
 		bool                   Place(RE::PlayerCharacter* a_player, RE::Actor* a_victim, const Killmove* a_km);
 		bool                   IsBack(const Killmove& a_km) const;
 		void                   HoldTargetLock(bool a_hold);
+		void                   CutTick(float a_dt);
 		void                   Learn(RE::PlayerCharacter* a_player, RE::Actor* a_victim, const Killmove* a_km);
 		void                   LoadOffsets();
 		void                   SaveOffsets() const;
@@ -142,6 +143,16 @@ namespace Zan
 		std::unordered_set<std::string>       _blocked;
 		bool                                  _eventsChecked{ false };
 		bool                                  _quiet{ false };
+		// Flesh and Steel: the cut waiting for the victim to die
+		struct Cut
+		{
+			RE::ActorHandle victim;
+			int             limb{ 0 };  // 1 right arm, 2 left arm, 3 right leg, 4 left leg, 5 head
+			int             tries{ 0 };
+			float           wait{ 0.0f };
+			float           age{ 0.0f };
+		};
+		std::optional<Cut>                    _cut;
 		bool                                  _ignoreStealth{ false };  // Order(): the normal killmoves after all
 		struct Offset
 		{

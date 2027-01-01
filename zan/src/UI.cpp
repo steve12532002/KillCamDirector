@@ -223,6 +223,23 @@ namespace Zan::UI
 			changed |= ImGuiMCP::SliderFloat("Aim cone", &s.cone, 20.0f, 180.0f, "%.0f deg");
 			changed |= ImGuiMCP::Checkbox("Creatures too (creature killmoves only)", &s.creatures);
 			changed |= ImGuiMCP::Checkbox("Sneaking and unseen: execute at any health (sneak killmoves only)", &s.sneakExecute);
+			ImGuiMCP::SeparatorText("Dismemberment (Flesh and Steel)");
+			if (!GetModuleHandleW(L"Dismemberment.dll")) {
+				ImGuiMCP::TextDisabled("Flesh and Steel is not installed");
+			}
+			changed |= ImGuiMCP::Checkbox("Cut a limb or the head of the victim", &s.dismember);
+			{
+				float pct = s.dismemberChance * 100.0f;
+				if (ImGuiMCP::SliderFloat("Chance", &pct, 0.0f, 100.0f, "%.0f%%")) {
+					s.dismemberChance = pct / 100.0f;
+					changed = true;
+				}
+				float head = s.decapShare * 100.0f;
+				if (ImGuiMCP::SliderFloat("Of those: the head", &head, 0.0f, 100.0f, "%.0f%%")) {
+					s.decapShare = head / 100.0f;
+					changed = true;
+				}
+			}
 			changed |= ImGuiMCP::Checkbox("Bring the enemy to you (you are not dragged into place)", &s.pullIn);
 			if (ImGuiMCP::Button("Test: random killmove on the nearest enemy (any health)")) {
 				core.Test();

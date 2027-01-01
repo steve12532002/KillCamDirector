@@ -17,6 +17,9 @@ namespace Zan
 		float         cone{ 70.0f };
 		bool          creatures{ true };  // creatures can be executed too (with creature killmoves only)
 		bool          sneakExecute{ true };  // sneaking and unseen: any health, sneak killmoves only
+		bool          dismember{ true };        // Flesh and Steel: cut a limb or the head of the killmove's victim
+		float         dismemberChance{ 0.6f };  // of a killmove ending with a cut
+		float         decapShare{ 0.4f };       // of the cuts, how many take the head (the rest an arm or a leg)
 		bool          pullIn{ true };     // place the enemy in front of the player before the pair (the player is not dragged)
 
 		// how often each source is chosen (relative); 0 = never
