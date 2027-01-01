@@ -50,6 +50,9 @@ namespace KCD
 		bool       WantsCamera(RE::PlayerCharacter* a_player) const;
 		void SetTimeMultiplier(float a_mult);
 		void HideUI(bool a_hide);
+		void LockControls(bool a_lock);
+		bool          _controlsLocked{ false };
+		std::uint32_t _controlsWere{ 0 };  // which of the locked controls were enabled before
 		std::vector<std::string> _hiddenMenus;  // menus Zan hid, to show again
 
 		bool          _active{ false };

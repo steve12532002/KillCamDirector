@@ -305,6 +305,7 @@ namespace KCD
 		}
 
 		HideUI(_active && s.hideUI);
+		LockControls(_active);
 
 		bool want = s.enabled && WantsCamera(player);
 		if (want) {
@@ -393,6 +394,30 @@ namespace KCD
 				}
 			}
 		}
+	}
+
+	// The player stays put until the camera (and a title held after the killmove) is done: it could walk, attack
+	// and jump away while the last shot and the title were still on screen.
+	void Director::LockControls(bool a_lock)
+	{
+		using F = RE::UserEvents::USER_EVENT_FLAG;
+		constexpr auto kLocked = static_cast<std::uint32_t>(F::kMovement) | static_cast<std::uint32_t>(F::kFighting) |
+		                         static_cast<std::uint32_t>(F::kJumping) | static_cast<std::uint32_t>(F::kSneaking) |
+		                         static_cast<std::uint32_t>(F::kActivate) | static_cast<std::uint32_t>(F::kPOVSwitch) |
+		                         static_cast<std::uint32_t>(F::kMainFour);
+		auto cm = RE::ControlMap::GetSingleton();
+		if (!cm || a_lock == _controlsLocked) {
+			return;
+		}
+		if (a_lock) {
+			std::uint32_t enabled = 0, stored = 0;
+			cm->GetControlsState(enabled, stored);
+			_controlsWere = enabled & kLocked;
+			cm->ToggleControls(static_cast<F>(kLocked), false, false);
+		} else if (_controlsWere) {
+			cm->ToggleControls(static_cast<F>(_controlsWere), true, false);  // only what was on before
+		}
+		_controlsLocked = a_lock;
 	}
 
 	void Director::Start(RE::PlayerCharacter* a_player, RE::PlayerCamera* a_camera)
@@ -492,6 +517,7 @@ namespace KCD
 		}
 		_active = false;
 		HideUI(false);
+		LockControls(false);
 		_holding = false;
 		_titleAlpha = 0.0f;
 		_titlePreset = nullptr;
