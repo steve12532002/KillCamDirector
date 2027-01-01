@@ -1059,6 +1059,42 @@ namespace Zan
 		return true;
 	}
 
+	namespace
+	{
+		std::atomic<int> g_cutAnswer{ 0 };  // 0 waiting, 1 taken, 2 refused
+
+		// Every cut Flesh and Steel makes (its mod event FAS_Dismembered): a victim its own rules already cut, from the
+		// killmove's blows, is not ordered a second cut
+		std::mutex                      g_cutLock;
+		std::unordered_set<RE::FormID>  g_cutBodies;
+
+		class CutWatcher : public RE::BSTEventSink<SKSE::ModCallbackEvent>
+		{
+		public:
+			RE::BSEventNotifyControl ProcessEvent(const SKSE::ModCallbackEvent* a_event, RE::BSTEventSource<SKSE::ModCallbackEvent>*) override
+			{
+				if (a_event && a_event->eventName == "FAS_Dismembered" && a_event->sender) {
+					std::scoped_lock l(g_cutLock);
+					g_cutBodies.insert(a_event->sender->GetFormID());
+				}
+				return RE::BSEventNotifyControl::kContinue;
+			}
+		};
+
+		bool WasCut(RE::FormID a_body)
+		{
+			std::scoped_lock l(g_cutLock);
+			return g_cutBodies.contains(a_body);
+		}
+
+		class CutAnswer : public RE::BSScript::IStackCallbackFunctor
+		{
+		public:
+			void operator()(RE::BSScript::Variable a_result) override { g_cutAnswer = a_result.IsBool() && a_result.GetBool() ? 1 : 2; }
+			void SetObject(const RE::BSTSmartPointer<RE::BSScript::Object>&) override {}
+		};
+	}
+
 	void Core::PlayTick(RE::PlayerCharacter* a_player, float a_dt)
 	{
 		auto victim = _play.victim.get();
@@ -1107,6 +1143,16 @@ namespace Zan
 			if (victim && st.dismember && !decapAnim && GetModuleHandleW(L"Dismemberment.dll") && roll(_rng) < st.dismemberChance) {
 				int limb = roll(_rng) < st.decapShare ? 5 : std::uniform_int_distribution<int>(1, 4)(_rng);
 				_cut = Cut{ victim->GetHandle(), limb };
+				static bool watching = [] {
+					if (auto src = SKSE::GetModCallbackEventSource()) {
+						static CutWatcher watcher;
+						src->AddEventSink(&watcher);
+					}
+					return true;
+				}();
+				(void)watching;
+				std::scoped_lock l(g_cutLock);
+				g_cutBodies.erase(victim->GetFormID());
 			}
 			if (auto km = _play.km) {
 				km->started++;
@@ -1163,18 +1209,6 @@ namespace Zan
 
 	// The killmove is over: the enemy has to end up really dead. A creature killmove can leave it alive, or
 	// stuck "dying" on its feet (a giant stood there, no longer hostile): killed, then forced dead.
-	namespace
-	{
-		std::atomic<int> g_cutAnswer{ 0 };  // 0 waiting, 1 taken, 2 refused
-
-		class CutAnswer : public RE::BSScript::IStackCallbackFunctor
-		{
-		public:
-			void operator()(RE::BSScript::Variable a_result) override { g_cutAnswer = a_result.IsBool() && a_result.GetBool() ? 1 : 2; }
-			void SetObject(const RE::BSTSmartPointer<RE::BSScript::Object>&) override {}
-		};
-	}
-
 	// Asks Flesh and Steel (its Papyrus functions FleshAndSteel.Decapitate / SeverLimb) to cut, once the victim is
 	// dead; asked again a few times if it is not ready for it yet
 	void Core::CutTick(float a_dt)
@@ -1196,6 +1230,11 @@ namespace Zan
 			return;
 		}
 		if (!victim->IsDead() || c.wait > 0.0f) {
+			return;
+		}
+		if (c.tries == 0 && WasCut(victim->GetFormID())) {
+			logger::info("    Flesh and Steel already cut the victim itself - no second cut");
+			_cut.reset();
 			return;
 		}
 		if (c.tries >= 5) {
