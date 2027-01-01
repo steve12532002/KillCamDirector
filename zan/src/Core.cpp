@@ -1061,6 +1061,129 @@ namespace Zan
 
 	namespace
 	{
+		// Only an edge cuts: swords, daggers, axes, greatswords, battleaxes (not maces, warhammers, fists)
+		bool HasBlade(RE::Actor* a_actor)
+		{
+			auto obj = a_actor->GetEquippedObject(false);
+			auto weap = obj ? obj->As<RE::TESObjectWEAP>() : nullptr;
+			if (!weap) {
+				return false;
+			}
+			using T = RE::WEAPON_TYPE;
+			switch (weap->GetWeaponType()) {
+			case T::kOneHandSword:
+			case T::kOneHandDagger:
+			case T::kOneHandAxe:
+			case T::kTwoHandSword:
+				return true;
+			case T::kTwoHandAxe:
+				return !weap->HasKeywordString("WeapTypeWarhammer");
+			default:
+				return false;
+			}
+		}
+
+		float Dot(const RE::NiPoint3& a, const RE::NiPoint3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+
+		// The closest points of the segments p0-p1 and q0-q1: their distance, and where on q (0..1)
+		float SegmentDistance(const RE::NiPoint3& p0, const RE::NiPoint3& p1, const RE::NiPoint3& q0, const RE::NiPoint3& q1, float& a_onQ)
+		{
+			auto  d1 = p1 - p0, d2 = q1 - q0, r = p0 - q0;
+			float a = Dot(d1, d1), e = Dot(d2, d2), f = Dot(d2, r);
+			float s = 0.0f, t = 0.0f;
+			if (a < 1e-6f && e < 1e-6f) {
+				a_onQ = 0.0f;
+				return r.Length();
+			}
+			if (a < 1e-6f) {
+				t = std::clamp(f / e, 0.0f, 1.0f);
+			} else {
+				float c = Dot(d1, r);
+				if (e < 1e-6f) {
+					s = std::clamp(-c / a, 0.0f, 1.0f);
+				} else {
+					float b = Dot(d1, d2), den = a * e - b * b;
+					s = den > 1e-6f ? std::clamp((b * f - c * e) / den, 0.0f, 1.0f) : 0.0f;
+					t = (b * s + f) / e;
+					if (t < 0.0f) {
+						t = 0.0f;
+						s = std::clamp(-c / a, 0.0f, 1.0f);
+					} else if (t > 1.0f) {
+						t = 1.0f;
+						s = std::clamp((b - c) / a, 0.0f, 1.0f);
+					}
+				}
+			}
+			a_onQ = t;
+			return ((p0 + d1 * s) - (q0 + d2 * t)).Length();
+		}
+
+		// Where the player's blade goes through the victim right now: the limb (1..4, 5 the neck) and how far along it,
+		// or 0 when the blade is nowhere in a limb or the neck (a thrust to the chest cuts nothing off)
+		int BladeContact(RE::Actor* a_player, RE::Actor* a_victim, float& a_along)
+		{
+			auto p3d = a_player->Get3D(false);
+			auto v3d = a_victim->Get3D(false);
+			auto hand = p3d ? p3d->GetObjectByName("WEAPON") : nullptr;
+			auto handNode = hand ? hand->AsNode() : nullptr;
+			if (!v3d || !handNode || handNode->GetChildren().empty() || !handNode->GetChildren()[0]) {
+				return 0;
+			}
+			// the blade: from the hand to the far end of the weapon's model
+			auto& bound = handNode->GetChildren()[0]->worldBound;
+			auto  hilt = hand->world.translate;
+			auto  tip = hilt + (bound.center - hilt) * 2.0f;
+			if ((tip - hilt).Length() < 10.0f) {
+				return 0;
+			}
+			struct Limb
+			{
+				int         id;
+				const char* bones[3];
+				float       reach;  // how close the blade must come: the limb's thickness
+			};
+			static constexpr Limb kLimbs[]{
+				{ 1, { "NPC R UpperArm [RUar]", "NPC R Forearm [RLar]", "NPC R Hand [RHnd]" }, 9.0f },
+				{ 2, { "NPC L UpperArm [LUar]", "NPC L Forearm [LLar]", "NPC L Hand [LHnd]" }, 9.0f },
+				{ 3, { "NPC R Thigh [RThg]", "NPC R Calf [RClf]", "NPC R Foot [Rft ]" }, 12.0f },
+				{ 4, { "NPC L Thigh [LThg]", "NPC L Calf [LClf]", "NPC L Foot [Lft ]" }, 12.0f },
+				{ 5, { "NPC Neck [Neck]", "NPC Head [Head]", nullptr }, 8.0f },
+			};
+			int   best = 0;
+			float bestD = 1e9f;
+			for (auto& l : kLimbs) {
+				RE::NiPoint3 pts[3];
+				int          n = 0;
+				for (auto name : l.bones) {
+					auto b = name ? v3d->GetObjectByName(name) : nullptr;
+					if (!b) {
+						break;
+					}
+					pts[n++] = b->world.translate;
+				}
+				if (n < 2) {
+					continue;
+				}
+				float total = 0.0f;
+				for (int i = 0; i + 1 < n; ++i) {
+					total += (pts[i + 1] - pts[i]).Length();
+				}
+				float run = 0.0f;
+				for (int i = 0; i + 1 < n; ++i) {
+					float t = 0.0f;
+					float d = SegmentDistance(hilt, tip, pts[i], pts[i + 1], t);
+					float seg = (pts[i + 1] - pts[i]).Length();
+					if (d < l.reach && d < bestD) {
+						bestD = d;
+						best = l.id;
+						a_along = total > 0.0f ? std::clamp((run + seg * t) / total, 0.1f, 0.95f) : 0.5f;
+					}
+					run += seg;
+				}
+			}
+			return best;
+		}
+
 		std::atomic<int> g_cutAnswer{ 0 };  // 0 waiting, 1 taken, 2 refused
 
 		// Every cut Flesh and Steel makes (its mod event FAS_Dismembered): a victim its own rules already cut, from the
@@ -1129,6 +1252,19 @@ namespace Zan
 			_play.playerIn = true;
 			logger::info("    you in the pair after {:.2f}s", _play.timer);
 		}
+		// while the pair plays: where the blade goes through the victim (the latest place counts: the killing blow)
+		if (_cut && victim && _play.victimIn && !victim->IsDead()) {
+			_cut->since += a_dt;
+			float along = 0.5f;
+			if (int limb = BladeContact(a_player, victim.get(), along)) {
+				if (limb != _cut->limb) {
+					logger::info("    the blade goes through {} at {:.2f}", limb == 5 ? std::string("the neck") : std::format("limb {}", limb), along);
+				}
+				_cut->limb = limb;
+				_cut->along = along;
+				_cut->since = 0.0f;
+			}
+		}
 		if (vIn && !_play.victimIn) {
 			_play.victimIn = true;
 			logger::info("    enemy in the pair after {:.2f}s", _play.timer);
@@ -1140,9 +1276,8 @@ namespace Zan
 			auto& st = Settings::Get();
 			std::uniform_real_distribution<float> roll(0.0f, 1.0f);
 			bool decapAnim = _play.km && Lower(_play.km->event + _play.km->editorID).find("decap") != std::string::npos;
-			if (victim && st.dismember && !decapAnim && GetModuleHandleW(L"Dismemberment.dll") && roll(_rng) < st.dismemberChance) {
-				int limb = roll(_rng) < st.decapShare ? 5 : std::uniform_int_distribution<int>(1, 4)(_rng);
-				_cut = Cut{ victim->GetHandle(), limb };
+			if (victim && st.dismember && !decapAnim && HasBlade(a_player) && GetModuleHandleW(L"Dismemberment.dll") && roll(_rng) < st.dismemberChance) {
+				_cut = Cut{ victim->GetHandle() };  // the limb: where the blade goes through (BladeContact), else none
 				static bool watching = [] {
 					if (auto src = SKSE::GetModCallbackEventSource()) {
 						static CutWatcher watcher;
@@ -1232,6 +1367,16 @@ namespace Zan
 		if (!victim->IsDead() || c.wait > 0.0f) {
 			return;
 		}
+		if (c.tries == 0 && (c.limb == 0 || c.since > 1.5f)) {
+			// the blade went through no limb (or long before the end): nothing comes off out of nowhere
+			if (c.limb == 0) {
+				logger::info("    the blade went through no limb - no cut");
+			} else {
+				logger::info("    the blade last went through a limb {:.1f}s before the end - no cut", c.since);
+			}
+			_cut.reset();
+			return;
+		}
 		if (c.tries == 0 && WasCut(victim->GetFormID())) {
 			logger::info("    Flesh and Steel already cut the victim itself - no second cut");
 			_cut.reset();
@@ -1252,9 +1397,8 @@ namespace Zan
 		g_cutAnswer = 0;
 		RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback(new CutAnswer());
 		RE::Actor* a = victim.get();
-		std::uniform_real_distribution<float> where(0.35f, 0.65f);
 		bool sent = c.limb == 5 ? vm->DispatchStaticCall("FleshAndSteel", "Decapitate", RE::MakeFunctionArguments(std::move(a)), callback) :
-		                          vm->DispatchStaticCall("FleshAndSteel", "SeverLimb", RE::MakeFunctionArguments(std::move(a), int(c.limb), where(_rng)), callback);
+		                          vm->DispatchStaticCall("FleshAndSteel", "SeverLimb", RE::MakeFunctionArguments(std::move(a), int(c.limb), float(c.along)), callback);
 		if (!sent) {
 			logger::info("    Flesh and Steel's Papyrus functions are not there");
 			_cut.reset();

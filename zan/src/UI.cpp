@@ -234,11 +234,7 @@ namespace Zan::UI
 					s.dismemberChance = pct / 100.0f;
 					changed = true;
 				}
-				float head = s.decapShare * 100.0f;
-				if (ImGuiMCP::SliderFloat("Of those: the head", &head, 0.0f, 100.0f, "%.0f%%")) {
-					s.decapShare = head / 100.0f;
-					changed = true;
-				}
+				ImGuiMCP::TextDisabled("The cut is where the blade goes through: an arm, a leg or the neck. Maces and fists cut nothing.");
 			}
 			changed |= ImGuiMCP::Checkbox("Bring the enemy to you (you are not dragged into place)", &s.pullIn);
 			if (ImGuiMCP::Button("Test: random killmove on the nearest enemy (any health)")) {

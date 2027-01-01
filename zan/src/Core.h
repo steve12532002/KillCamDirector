@@ -147,7 +147,9 @@ namespace Zan
 		struct Cut
 		{
 			RE::ActorHandle victim;
-			int             limb{ 0 };  // 1 right arm, 2 left arm, 3 right leg, 4 left leg, 5 head
+			int             limb{ 0 };  // 1 right arm, 2 left arm, 3 right leg, 4 left leg, 5 head; 0 = the blade has not met one yet
+			float           along{ 0.5f };  // where on the limb: 0 the shoulder/hip, 1 the wrist/ankle
+			float           since{ 1e9f };  // seconds since the blade last went through a limb
 			int             tries{ 0 };
 			float           wait{ 0.0f };
 			float           age{ 0.0f };
