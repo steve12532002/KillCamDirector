@@ -1118,6 +1118,16 @@ namespace Zan
 			return ((p0 + d1 * s) - (q0 + d2 * t)).Length();
 		}
 
+		// What the blade test saw over one killmove, for the log
+		struct BladeSeen
+		{
+			std::string how;                 // how the blade was found
+			float       length{ 0.0f };
+			float       closest[6]{ 1e9f, 1e9f, 1e9f, 1e9f, 1e9f, 1e9f };  // nearest the blade came to each limb
+			int         missingBones{ 0 };
+		};
+		BladeSeen g_seen;
+
 		// Where the player's blade goes through the victim right now: the limb (1..4, 5 the neck) and how far along it,
 		// or 0 when the blade is nowhere in a limb or the neck (a thrust to the chest cuts nothing off)
 		int BladeContact(RE::Actor* a_player, RE::Actor* a_victim, float& a_along)
@@ -1125,29 +1135,43 @@ namespace Zan
 			auto p3d = a_player->Get3D(false);
 			auto v3d = a_victim->Get3D(false);
 			auto hand = p3d ? p3d->GetObjectByName("WEAPON") : nullptr;
-			auto handNode = hand ? hand->AsNode() : nullptr;
-			if (!v3d || !handNode || handNode->GetChildren().empty() || !handNode->GetChildren()[0]) {
+			if (!v3d || !hand) {
+				g_seen.how = !v3d ? "no enemy model" : "no WEAPON node";
 				return 0;
 			}
-			// the blade: from the hand to the far end of the weapon's model
-			auto& bound = handNode->GetChildren()[0]->worldBound;
-			auto  hilt = hand->world.translate;
-			auto  tip = hilt + (bound.center - hilt) * 2.0f;
-			if ((tip - hilt).Length() < 10.0f) {
-				return 0;
+			// the blade: from the hand to the far side of the weapon model's bounds; if those are not there, along the
+			// weapon node's length axis as long as such a weapon is
+			auto hilt = hand->world.translate;
+			RE::NiPoint3 tip;
+			auto handNode = hand->AsNode();
+			RE::NiAVObject* model = handNode && !handNode->GetChildren().empty() ? handNode->GetChildren()[0].get() : nullptr;
+			auto toCenter = model ? model->worldBound.center - hilt : RE::NiPoint3{};
+			if (model && model->worldBound.radius > 5.0f && toCenter.Length() > 3.0f) {
+				auto dir = toCenter;
+				dir.Unitize();
+				tip = hilt + dir * (toCenter.Length() + model->worldBound.radius);
+				g_seen.how = "model bounds";
+			} else {
+				auto obj = a_player->GetEquippedObject(false);
+				auto weap = obj ? obj->As<RE::TESObjectWEAP>() : nullptr;
+				float len = !weap ? 50.0f : weap->IsTwoHandedSword() || weap->IsTwoHandedAxe() ? 95.0f : weap->IsOneHandedDagger() ? 30.0f : 70.0f;
+				RE::NiPoint3 axis{ hand->world.rotate.entry[0][1], hand->world.rotate.entry[1][1], hand->world.rotate.entry[2][1] };
+				tip = hilt + axis * len;
+				g_seen.how = "node axis";
 			}
+			g_seen.length = (tip - hilt).Length();
 			struct Limb
 			{
 				int         id;
 				const char* bones[3];
-				float       reach;  // how close the blade must come: the limb's thickness
+				float       reach;  // how close the blade must come: the limb's thickness and then some
 			};
 			static constexpr Limb kLimbs[]{
-				{ 1, { "NPC R UpperArm [RUar]", "NPC R Forearm [RLar]", "NPC R Hand [RHnd]" }, 9.0f },
-				{ 2, { "NPC L UpperArm [LUar]", "NPC L Forearm [LLar]", "NPC L Hand [LHnd]" }, 9.0f },
-				{ 3, { "NPC R Thigh [RThg]", "NPC R Calf [RClf]", "NPC R Foot [Rft ]" }, 12.0f },
-				{ 4, { "NPC L Thigh [LThg]", "NPC L Calf [LClf]", "NPC L Foot [Lft ]" }, 12.0f },
-				{ 5, { "NPC Neck [Neck]", "NPC Head [Head]", nullptr }, 8.0f },
+				{ 1, { "NPC R UpperArm [RUar]", "NPC R Forearm [RLar]", "NPC R Hand [RHnd]" }, 14.0f },
+				{ 2, { "NPC L UpperArm [LUar]", "NPC L Forearm [LLar]", "NPC L Hand [LHnd]" }, 14.0f },
+				{ 3, { "NPC R Thigh [RThg]", "NPC R Calf [RClf]", "NPC R Foot [Rft ]" }, 17.0f },
+				{ 4, { "NPC L Thigh [LThg]", "NPC L Calf [LClf]", "NPC L Foot [Lft ]" }, 17.0f },
+				{ 5, { "NPC Neck [Neck]", "NPC Head [Head]", nullptr }, 13.0f },
 			};
 			int   best = 0;
 			float bestD = 1e9f;
@@ -1162,6 +1186,7 @@ namespace Zan
 					pts[n++] = b->world.translate;
 				}
 				if (n < 2) {
+					g_seen.missingBones++;
 					continue;
 				}
 				float total = 0.0f;
@@ -1173,6 +1198,7 @@ namespace Zan
 					float t = 0.0f;
 					float d = SegmentDistance(hilt, tip, pts[i], pts[i + 1], t);
 					float seg = (pts[i + 1] - pts[i]).Length();
+					g_seen.closest[l.id] = std::min(g_seen.closest[l.id], d);
 					if (d < l.reach && d < bestD) {
 						bestD = d;
 						best = l.id;
@@ -1278,6 +1304,7 @@ namespace Zan
 			bool decapAnim = _play.km && Lower(_play.km->event + _play.km->editorID).find("decap") != std::string::npos;
 			if (victim && st.dismember && !decapAnim && HasBlade(a_player) && GetModuleHandleW(L"Dismemberment.dll") && roll(_rng) < st.dismemberChance) {
 				_cut = Cut{ victim->GetHandle() };  // the limb: where the blade goes through (BladeContact), else none
+				g_seen = BladeSeen{};
 				static bool watching = [] {
 					if (auto src = SKSE::GetModCallbackEventSource()) {
 						static CutWatcher watcher;
@@ -1369,6 +1396,9 @@ namespace Zan
 		}
 		if (c.tries == 0 && (c.limb == 0 || c.since > 1.5f)) {
 			// the blade went through no limb (or long before the end): nothing comes off out of nowhere
+			logger::info("    blade ({}, {:.0f} long) came closest to: right arm {:.0f}, left arm {:.0f}, right leg {:.0f}, left leg {:.0f}, neck {:.0f}{}",
+				g_seen.how, g_seen.length, g_seen.closest[1], g_seen.closest[2], g_seen.closest[3], g_seen.closest[4], g_seen.closest[5],
+				g_seen.missingBones ? " (some bones not found)" : "");
 			if (c.limb == 0) {
 				logger::info("    the blade went through no limb - no cut");
 			} else {
