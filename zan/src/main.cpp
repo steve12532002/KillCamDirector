@@ -44,7 +44,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 {
 	SKSE::Init(a_skse);
 	SetupLog();
-	logger::info("Zan loading");
+	logger::info("Zan 4.21 loading");
 	Zan::Settings::Get().Load();
 	Zan::Core::InstallHooks();
 	SKSE::GetMessagingInterface()->RegisterListener(OnMessage);
